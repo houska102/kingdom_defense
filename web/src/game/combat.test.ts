@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAttack, splitProportionally, unitStrength, type StrengthContext } from './combat'
-import { ENEMY_DEFS } from './enemies'
+import {
+  resolveAttack,
+  splitAbsorbed,
+  splitProportionally,
+  unitStrength,
+  type StrengthContext,
+} from './combat'
+import { ENEMY_DEFS } from './data'
 import type { Attack, Tile, TileDef, Unit, UnitDef } from './types'
 
 const tileDef: TileDef = { id: 't', name: 'Tile', defense: 2, health: 8, description: '' }
@@ -113,7 +119,12 @@ describe('unit strength passives', () => {
   })
 
   it('banner adds strength to every other unit on the attack', () => {
-    const bearerDef: UnitDef = { ...unitDef, id: 'bearer', strength: 1, passive: { kind: 'banner', amount: 1 } }
+    const bearerDef: UnitDef = {
+      ...unitDef,
+      id: 'bearer',
+      strength: 1,
+      passive: { kind: 'banner', amount: 1 },
+    }
     const bearer = unit('b', bearerDef)
     const other = unit('o')
     const squad = [bearer, other]
@@ -241,6 +252,39 @@ describe('resolveAttack with enemy passives', () => {
     const r = resolveAttack(attack(10), tile, [], 0, {}, ctx({ warDrums: 2 }))
     expect(r.incoming).toBe(12)
     expect(r.tileDamage).toBe(10)
+  })
+})
+
+describe('splitAbsorbed', () => {
+  it('takes endurance first, then health', () => {
+    expect(splitAbsorbed(3, { endurance: 2, health: 4 })).toEqual({
+      enduranceLoss: 2,
+      healthLoss: 1,
+    })
+  })
+
+  it('multiplies by the absorb cost', () => {
+    expect(splitAbsorbed(2, { endurance: 1, health: 4 }, 2)).toEqual({
+      enduranceLoss: 1,
+      healthLoss: 3,
+    })
+  })
+
+  it('never takes more health than the unit has', () => {
+    expect(splitAbsorbed(5, { endurance: 1, health: 2 })).toEqual({
+      enduranceLoss: 1,
+      healthLoss: 2,
+    })
+    expect(splitAbsorbed(3, { endurance: 0, health: 2 }, 2)).toEqual({
+      enduranceLoss: 0,
+      healthLoss: 2,
+    })
+  })
+
+  it('caps the preview of an overkilled unit at its health', () => {
+    const frail = unit('frail', { ...unitDef, strength: 6, health: 1, endurance: 1 })
+    const r = resolveAttack(attack(10), tile, [frail])
+    expect(r.unitDamage[0]).toMatchObject({ absorbed: 6, enduranceLoss: 1, healthLoss: 1 })
   })
 })
 

@@ -54,10 +54,15 @@ export function buildScene(tiles: Tile[], gridSize: number, direction: Direction
   }
 }
 
+/** Sets the signal only when its value changed: every set redraws each layer that reads it. */
+function update<T>(target: { (): T; set(value: T): void }, value: T) {
+  if (JSON.stringify(target()) !== JSON.stringify(value)) target.set(value)
+}
+
 export function syncScene(tiles: Tile[], gridSize: number, direction: Direction) {
   const scene = buildScene(tiles, gridSize, direction)
-  sceneGrid.set(gridSize)
-  sceneDirection.set(direction)
-  sceneTiles.set(scene.tiles)
-  sceneRoads.set(scene.roads)
+  update(sceneGrid, gridSize)
+  update(sceneDirection, direction)
+  update(sceneTiles, scene.tiles)
+  update(sceneRoads, scene.roads)
 }

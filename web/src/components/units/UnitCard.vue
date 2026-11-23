@@ -75,7 +75,7 @@ const dies = computed(() => !!damage.value && damage.value.healthLoss >= props.u
 
   &.assigned {
     border-left: 6px solid $color-health;
-    background: rgba(76, 175, 80, 0.12);
+    background: rgba($color-health, 0.12);
   }
 
   &.targeting:not(:disabled):hover {

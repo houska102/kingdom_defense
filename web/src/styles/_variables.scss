@@ -12,6 +12,11 @@ $color-attack: #e0563f;
 $color-undead: #8fd1c4;
 $color-demons: #f08a3c;
 $color-orcs: #a3c255;
+/* Empty part of progress and stat bars. */
+$color-track: rgba(0, 0, 0, 0.35);
 
 $spacing: 8px;
 $radius: 6px;
+
+/* Widest viewport that gets the mobile layout, keep in sync with MOBILE_QUERY in useMobile.ts. */
+$mobile-max: 900px;

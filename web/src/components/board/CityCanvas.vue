@@ -52,11 +52,13 @@ onBeforeUnmount(() => {
 </template>
 
 <style lang="scss" scoped>
+@use '@/styles/variables' as *;
+
 .city-canvas {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  border-radius: 6px;
+  border-radius: $radius;
   pointer-events: none;
 
   :deep(canvas) {

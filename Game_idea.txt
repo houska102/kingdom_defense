@@ -62,7 +62,7 @@ Decisions made (first prototype - single city):
 - attacks target living tiles from the enemy side (see attack direction below), at most 1 running attack per tile
     - when every tile is already under attack, the new attack merges onto a running one (marked as stronger)
 - garrison that fought gets 1 endurance back when its fight ends (+ Veterans / Wardens / Barracks bonuses)
-- garrison that isn't fighting regains 1 endurance every 3 ticks
+- garrison that isn't fighting regains 1 endurance every 5 ticks
 - garrison at 0 health dies at once, tile at 0 health is destroyed and its fight ends
 - city falls when the Keep is destroyed or no tiles are left (checked every tick)
 - "Make a choice" = pick 1 of 3 cards at the end of each day
@@ -82,7 +82,7 @@ Ticks:
     1. every running fight deals its share of damage
     2. units at 0 health die, fights that are over (or whose tile fell) end and free their defenders
     3. the city fall check
-    4. idle units regain endurance (every 3 ticks)
+    4. idle units regain endurance (every 5 ticks)
     5. timed tiles trigger (Field Hospital, Trebuchet, Kennels)
     6. the last tick of the day ends the day, any other tick can spawn attacks
 - new attack:
@@ -191,7 +191,7 @@ Enemies:
     - Goblin Looters - Plunder: steal 1 gold when the fight ends (never below 0)
     - Goblin Sappers - Undermine: the tile loses 1 defense for good when the fight ends (never below 0)
     - Trolls - Overpower: +1 attack for each defender on the attack
-    - Orc Warchief - War Drums: +1 attack to every other attack in the city while its attack lasts, Raiders included
+    - Orc Warchief - War Drums: +1 attack to every other attack in the city while its attack is incoming or fighting, Raiders included
 
 Campaign (10 cities):
 

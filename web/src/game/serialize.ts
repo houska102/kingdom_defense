@@ -1,0 +1,266 @@
+import {
+  ALL_TILE_DEFS,
+  ALL_UNIT_DEFS,
+  BATTLE_EVENT_DEFS,
+  ENEMY_DEFS,
+  EVENT_DEFS,
+  SUMMON_DEFS,
+} from './data'
+import type {
+  Attack,
+  BattleEvent,
+  Card,
+  CardEffect,
+  EnemyDef,
+  GameEvent,
+  GameState,
+  Phase,
+  Tile,
+  TileDef,
+  TriggeredEvent,
+  Unit,
+  UnitDef,
+} from './types'
+
+/*
+ * Saves keep definitions (tiles, units, enemies, events) as ids and look them up again on load,
+ * so balance changes in the data reach games already in progress.
+ */
+
+export interface SavedTile extends Omit<Tile, 'def'> {
+  defId: string
+}
+
+export interface SavedUnit extends Omit<Unit, 'def'> {
+  defId: string
+}
+
+export interface SavedAttack extends Omit<Attack, 'enemy' | 'event'> {
+  enemyId?: string
+  eventId?: string
+}
+
+export type SavedCardEffect =
+  | Exclude<CardEffect, { kind: 'recruitUnit' | 'unlockTile' | 'unlockUnit' }>
+  | { kind: 'recruitUnit' | 'unlockUnit'; unitId: string }
+  | { kind: 'unlockTile'; tileId: string }
+
+export interface SavedCard extends Omit<Card, 'effect'> {
+  effect: SavedCardEffect
+}
+
+export interface SavedState extends Omit<
+  GameState,
+  | 'tiles'
+  | 'units'
+  | 'attacks'
+  | 'battleEvents'
+  | 'pendingEvents'
+  | 'draft'
+  | 'pendingCard'
+  | 'unlocks'
+> {
+  tiles: SavedTile[]
+  units: SavedUnit[]
+  attacks: SavedAttack[]
+  battleEventIds: string[]
+  pendingEvents: { attackId: string; eventId: string }[]
+  draft: SavedCard[]
+  pendingCard: SavedCard | null
+  unlocks: SavedCard[]
+}
+
+// Saving
+
+const saveTile = ({ def, ...tile }: Tile): SavedTile => ({ ...tile, defId: def.id })
+const saveUnit = ({ def, ...unit }: Unit): SavedUnit => ({ ...unit, defId: def.id })
+
+function saveAttack({ enemy, event, ...attack }: Attack): SavedAttack {
+  return {
+    ...attack,
+    ...(enemy && { enemyId: enemy.id }),
+    ...(event && { eventId: event.id }),
+  }
+}
+
+function saveCardEffect(effect: CardEffect): SavedCardEffect {
+  switch (effect.kind) {
+    case 'recruitUnit':
+    case 'unlockUnit':
+      return { kind: effect.kind, unitId: effect.unit.id }
+    case 'unlockTile':
+      return { kind: effect.kind, tileId: effect.tile.id }
+    default:
+      return { ...effect }
+  }
+}
+
+const saveCard = (card: Card): SavedCard => ({ ...card, effect: saveCardEffect(card.effect) })
+
+export function saveState(state: GameState): SavedState {
+  const {
+    tiles,
+    units,
+    attacks,
+    battleEvents,
+    pendingEvents,
+    draft,
+    pendingCard,
+    unlocks,
+    ...rest
+  } = state
+  return {
+    ...plainCopy(rest),
+    tiles: tiles.map(saveTile),
+    units: units.map(saveUnit),
+    attacks: attacks.map(saveAttack),
+    battleEventIds: battleEvents.map((e) => e.id),
+    pendingEvents: pendingEvents.map((t) => ({ attackId: t.attackId, eventId: t.event.id })),
+    draft: draft.map(saveCard),
+    pendingCard: pendingCard && saveCard(pendingCard),
+    unlocks: unlocks.map(saveCard),
+  }
+}
+
+/** Plain copy of the fields JSON keeps, works on reactive proxies too. */
+function plainCopy<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value))
+}
+
+// Loading
+
+/** Thrown when a save names a definition that no longer exists. */
+class UnknownId extends Error {}
+
+function lookup<T>(defs: Record<string, T>, id: string | undefined): T {
+  const def = id === undefined ? undefined : defs[id]
+  if (def === undefined) throw new UnknownId(id)
+  return def
+}
+
+const byId = <T extends { id: string }>(defs: T[]): Record<string, T> =>
+  Object.fromEntries(defs.map((d) => [d.id, d]))
+
+const UNIT_LOOKUP: Record<string, UnitDef> = { ...ALL_UNIT_DEFS, ...SUMMON_DEFS }
+const TILE_LOOKUP: Record<string, TileDef> = ALL_TILE_DEFS
+const ENEMY_LOOKUP: Record<string, EnemyDef> = byId(ENEMY_DEFS)
+const EVENT_LOOKUP: Record<string, GameEvent> = byId(EVENT_DEFS)
+const BATTLE_EVENT_LOOKUP: Record<string, BattleEvent> = byId(BATTLE_EVENT_DEFS)
+
+const loadTile = ({ defId, ...tile }: SavedTile): Tile => ({
+  ...tile,
+  def: lookup(TILE_LOOKUP, defId),
+})
+const loadUnit = ({ defId, ...unit }: SavedUnit): Unit => ({
+  ...unit,
+  def: lookup(UNIT_LOOKUP, defId),
+})
+
+function loadAttack({ enemyId, eventId, ...attack }: SavedAttack): Attack {
+  return {
+    ...attack,
+    ...(enemyId !== undefined && { enemy: lookup(ENEMY_LOOKUP, enemyId) }),
+    ...(eventId !== undefined && { event: lookup(EVENT_LOOKUP, eventId) }),
+  }
+}
+
+function loadCardEffect(effect: SavedCardEffect): CardEffect {
+  switch (effect.kind) {
+    case 'recruitUnit':
+    case 'unlockUnit':
+      return { kind: effect.kind, unit: lookup(UNIT_LOOKUP, effect.unitId) }
+    case 'unlockTile':
+      return { kind: effect.kind, tile: lookup(TILE_LOOKUP, effect.tileId) }
+    default:
+      return effect
+  }
+}
+
+const loadCard = (card: SavedCard): Card => ({ ...card, effect: loadCardEffect(card.effect) })
+
+const loadTriggered = (t: { attackId: string; eventId: string }): TriggeredEvent => ({
+  attackId: t.attackId,
+  event: lookup(EVENT_LOOKUP, t.eventId),
+})
+
+/** The game state of a save, or null if it names definitions that no longer exist. */
+export function loadState(saved: SavedState): GameState | null {
+  const {
+    tiles,
+    units,
+    attacks,
+    battleEventIds,
+    pendingEvents,
+    draft,
+    pendingCard,
+    unlocks,
+    ...rest
+  } = saved
+  try {
+    return {
+      ...rest,
+      tiles: tiles.map(loadTile),
+      units: units.map(loadUnit),
+      attacks: attacks.map(loadAttack),
+      battleEvents: battleEventIds.map((id) => lookup(BATTLE_EVENT_LOOKUP, id)),
+      pendingEvents: pendingEvents.map(loadTriggered),
+      draft: draft.map(loadCard),
+      pendingCard: pendingCard && loadCard(pendingCard),
+      unlocks: unlocks.map(loadCard),
+    }
+  } catch (error) {
+    if (error instanceof UnknownId) return null
+    throw error
+  }
+}
+
+// Shape check
+
+const PHASES: Phase[] = ['setup', 'battle', 'draft', 'cityFallen', 'campaignOver']
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+const NUMBER_FIELDS = [
+  'cityIndex',
+  'gold',
+  'day',
+  'tick',
+  'speed',
+  'gridSize',
+  'nextId',
+  'battleEventIndex',
+  'eventIndex',
+  'fallenUnits',
+  'escapedGold',
+  'attackCharge',
+] as const
+
+const ARRAY_FIELDS = [
+  'cityResults',
+  'unitUnlocks',
+  'tiles',
+  'units',
+  'attacks',
+  'pickedUnitDefIds',
+  'battleEventIds',
+  'pendingEvents',
+  'reports',
+  'draft',
+  'unlocks',
+  'notices',
+] as const
+
+/** Checks the fields the game can't run without. Definitions are checked by `loadState`. */
+export function isSavedState(value: unknown): value is SavedState {
+  if (!isRecord(value)) return false
+  return (
+    PHASES.includes(value.phase as Phase) &&
+    typeof value.paused === 'boolean' &&
+    NUMBER_FIELDS.every((key) => typeof value[key] === 'number') &&
+    ARRAY_FIELDS.every((key) => Array.isArray(value[key])) &&
+    isRecord(value.tileUnlocks) &&
+    isRecord(value.palette) &&
+    isRecord(value.assignments)
+  )
+}

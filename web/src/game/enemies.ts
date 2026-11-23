@@ -1,108 +1,7 @@
 import type { StrengthContext } from './combat'
+import { ENEMY_DEFS, TYPED_ENEMY_BASE_CHANCE, TYPED_ENEMY_CHANCE_PER_CITY } from './data'
 import type { Rng } from './rng'
 import type { Attack, EnemyDef, EnemyFaction, EnemyPassive, Unit } from './types'
-
-export const ENEMY_FACTIONS: EnemyFaction[] = ['undead', 'demons', 'orcs']
-
-export const FACTION_NAMES: Record<EnemyFaction, string> = {
-  undead: 'Undead',
-  demons: 'Demons',
-  orcs: 'Orcs',
-}
-
-/** Shown for attacks without a typed enemy. */
-export const RAIDERS_NAME = 'Raiders'
-
-/** Chance that an attack in the first city is a typed enemy, growing by the per-city step. */
-export const TYPED_ENEMY_BASE_CHANCE = 0.2
-export const TYPED_ENEMY_CHANCE_PER_CITY = 0.05
-
-export const ENEMY_DEFS: EnemyDef[] = [
-  {
-    id: 'skeletons',
-    name: 'Skeletons',
-    faction: 'undead',
-    passive: { kind: 'ignoreUnitReduction' },
-    description: 'Hollow Bones: arrows pass right through, unit attack reduction does nothing.',
-  },
-  {
-    id: 'ghouls',
-    name: 'Ghouls',
-    faction: 'undead',
-    passive: { kind: 'ravenous', factor: 2 },
-    description: 'Ravenous: defenders lose 2 endurance or health for each point of attack they absorb.',
-  },
-  {
-    id: 'wraiths',
-    name: 'Wraiths',
-    faction: 'undead',
-    passive: { kind: 'incorporeal' },
-    description: 'Incorporeal: they drift through stone, tile defense is ignored.',
-  },
-  {
-    id: 'necromancer',
-    name: 'Necromancer',
-    faction: 'undead',
-    passive: { kind: 'raiseDead', amount: 1 },
-    description: 'Raise Dead: +1 attack for each unit that died in this city.',
-  },
-  {
-    id: 'imps',
-    name: 'Imps',
-    faction: 'demons',
-    passive: { kind: 'torment' },
-    description: 'Torment: defenders regain no endurance when the fight ends.',
-  },
-  {
-    id: 'hellhounds',
-    name: 'Hellhounds',
-    faction: 'demons',
-    passive: { kind: 'packHunter', amount: 3 },
-    description: 'Pack Hunters: +3 attack when the tile is exposed from more than one side.',
-  },
-  {
-    id: 'hellfireFiends',
-    name: 'Hellfire Fiends',
-    faction: 'demons',
-    passive: { kind: 'hellfire', amount: 1 },
-    description: 'Hellfire: if the tile takes damage, adjacent tiles take 1 damage when the fight ends.',
-  },
-  {
-    id: 'pitFiend',
-    name: 'Pit Fiend',
-    faction: 'demons',
-    passive: { kind: 'dread', amount: 1 },
-    description: 'Dread: each defender has -1 strength.',
-  },
-  {
-    id: 'goblinLooters',
-    name: 'Goblin Looters',
-    faction: 'orcs',
-    passive: { kind: 'plunder', amount: 1 },
-    description: 'Plunder: if the tile takes damage, they steal 1 gold when the fight ends.',
-  },
-  {
-    id: 'goblinSappers',
-    name: 'Goblin Sappers',
-    faction: 'orcs',
-    passive: { kind: 'undermine', amount: 1 },
-    description: 'Undermine: if the tile takes damage, it loses 1 defense for good.',
-  },
-  {
-    id: 'trolls',
-    name: 'Trolls',
-    faction: 'orcs',
-    passive: { kind: 'overpower', amount: 1 },
-    description: 'Overpower: +1 attack for each defender on the attack.',
-  },
-  {
-    id: 'orcWarchief',
-    name: 'Orc Warchief',
-    faction: 'orcs',
-    passive: { kind: 'warDrums', amount: 1 },
-    description: 'War Drums: +1 attack to every other attack in the city while it lasts.',
-  },
-]
 
 export const enemiesOf = (faction: EnemyFaction) => ENEMY_DEFS.filter((e) => e.faction === faction)
 
@@ -112,7 +11,11 @@ export function typedEnemyChance(cityIndex: number): number {
 }
 
 /** A random typed enemy of `faction`, or undefined for plain Raiders. */
-export function rollEnemy(faction: EnemyFaction, cityIndex: number, rng: Rng): EnemyDef | undefined {
+export function rollEnemy(
+  faction: EnemyFaction,
+  cityIndex: number,
+  rng: Rng,
+): EnemyDef | undefined {
   if (rng.next() >= typedEnemyChance(cityIndex)) return undefined
   return rng.pick(enemiesOf(faction))
 }

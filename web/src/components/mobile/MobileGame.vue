@@ -3,50 +3,50 @@ import { computed, ref, watch } from 'vue'
 import CityGrid from '@/components/board/CityGrid.vue'
 import GameHeader from '@/components/layout/GameHeader.vue'
 import TimeControls from '@/components/layout/TimeControls.vue'
+import TileInfoModal from '@/components/modals/TileInfoModal.vue'
 import BattleEventsPanel from '@/components/panels/BattleEventsPanel.vue'
 import GameOver from '@/components/panels/GameOver.vue'
 import TreasuryPanel from '@/components/panels/TreasuryPanel.vue'
 import TurnLog from '@/components/panels/TurnLog.vue'
 import UnlocksPanel from '@/components/panels/UnlocksPanel.vue'
-import { useDefendModal } from '@/composables/useDefendModal'
-import {
-  attackOnTile,
-  cancelPendingCard,
-  caravanGold,
-  chooseCardTarget,
-  mercenaryCost,
-  state,
-  tileAt,
-} from '@/game/store'
-import TileInfoModal from '@/components/modals/TileInfoModal.vue'
+import { useBoardInteraction } from '@/composables/useBoardInteraction'
+import { cancelPendingCard, caravanGold, mercenaryCost, state } from '@/game/store'
 import BuildModal from './BuildModal.vue'
 import DefendModal from './DefendModal.vue'
 import GarrisonModal from './GarrisonModal.vue'
-import MobileModal from './MobileModal.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 
 type InfoPanel = 'omens' | 'treasury' | 'log' | 'unlocks'
 
 const setupStep = ref<'build' | 'garrison'>('build')
 const buildCell = ref<number | null>(null)
-const { attackId: defendAttackId, attack: defendAttack } = useDefendModal()
 const infoPanel = ref<InfoPanel | null>(null)
-const infoTileId = ref<string | null>(null)
+
+const {
+  cityOver,
+  tileTargeting,
+  gridHighlight,
+  onCellClick,
+  infoTileId,
+  defendAttackId,
+  defendAttack,
+} = useBoardInteraction({
+  /** Every setup tap opens the build sheet for that cell. */
+  onSetupClick: (cell) => {
+    if (setupStep.value === 'build') buildCell.value = cell
+    return true
+  },
+})
 
 watch(
   () => state.phase,
   (phase) => {
     if (phase === 'setup') setupStep.value = 'build'
     buildCell.value = null
-    defendAttackId.value = null
-    infoTileId.value = null
   },
 )
 
-const cityOver = computed(() => state.phase === 'cityFallen' || state.phase === 'campaignOver')
 const keepPlaced = computed(() => state.tiles.some((t) => t.def.essential))
-const tileTargeting = computed(
-  () => state.phase === 'draft' && state.pendingCard?.target === 'tile',
-)
 const infoButtons = computed(() =>
   (
     [
@@ -64,25 +64,6 @@ const infoButtons = computed(() =>
     ] as const
   ).filter(([, , visible]) => visible),
 )
-
-const gridHighlight = computed(() => {
-  if (state.phase === 'battle') return 'attacked'
-  if (tileTargeting.value) return 'alive'
-  return null
-})
-
-function onCellClick(cell: number) {
-  const tile = tileAt(cell)
-  if (state.phase === 'setup') {
-    if (setupStep.value === 'build') buildCell.value = cell
-    return
-  }
-  if (!tile) return
-  const attack = attackOnTile(tile.id)
-  if (state.phase === 'battle' && attack) defendAttackId.value = attack.id
-  else if (tileTargeting.value) chooseCardTarget(tile.id)
-  else infoTileId.value = tile.id
-}
 </script>
 
 <template>
@@ -90,12 +71,7 @@ function onCellClick(cell: number) {
     <GameHeader />
 
     <nav v-if="infoButtons.length" class="info-bar">
-      <button
-        v-for="[id, label] in infoButtons"
-        :key="id"
-        class="info-btn"
-        @click="infoPanel = id"
-      >
+      <button v-for="[id, label] in infoButtons" :key="id" class="info-btn" @click="infoPanel = id">
         {{ label }}
       </button>
     </nav>
@@ -132,16 +108,16 @@ function onCellClick(cell: number) {
 
     <TileInfoModal v-if="infoTileId" :tile-id="infoTileId" @close="infoTileId = null" />
 
-    <MobileModal v-if="cityOver" :closable="false">
+    <AppModal v-if="cityOver" :closable="false">
       <GameOver />
-    </MobileModal>
+    </AppModal>
 
-    <MobileModal v-if="infoPanel" @close="infoPanel = null">
+    <AppModal v-if="infoPanel" @close="infoPanel = null">
       <BattleEventsPanel v-if="infoPanel === 'omens'" />
       <TreasuryPanel v-else-if="infoPanel === 'treasury'" />
       <TurnLog v-else-if="infoPanel === 'log'" />
       <UnlocksPanel v-else />
-    </MobileModal>
+    </AppModal>
   </main>
 </template>
 

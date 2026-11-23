@@ -1,0 +1,163 @@
+import type { BattleEvent, GameEvent } from '../types'
+
+/** Events that can hit a single fight when it starts. */
+export const EVENT_DEFS: GameEvent[] = [
+  {
+    id: 'siege-ladders',
+    title: 'Siege Ladders',
+    text: 'Ladders slam against the stone. Dozens more raiders scramble up before the defenders can push them off.',
+    good: false,
+    effect: { kind: 'attackDelta', amount: 3 },
+  },
+  {
+    id: 'berserker-charge',
+    title: 'Berserker Charge',
+    text: 'Howling warriors stripped to the waist hurl themselves forward, heedless of their own lives.',
+    good: false,
+    effect: { kind: 'attackMultiplier', factor: 1.5 },
+  },
+  {
+    id: 'sappers',
+    title: 'Sappers',
+    text: 'The ground shudders. Enemy diggers have tunneled beneath the foundations, and the walls give way.',
+    good: false,
+    effect: { kind: 'ignoreDefense' },
+  },
+  {
+    id: 'exhausted-defenders',
+    title: 'Exhausted Defenders',
+    text: 'Sleepless nights catch up with the garrison. Arms grow heavy and shields drop low.',
+    good: false,
+    effect: { kind: 'strengthDelta', amount: -1 },
+  },
+  {
+    id: 'boiling-oil',
+    title: 'Boiling Oil',
+    text: 'A cauldron tips from the parapet. Screams echo below as the first wave melts away.',
+    good: true,
+    effect: { kind: 'defenseDelta', amount: 2 },
+  },
+  {
+    id: 'commander-slain',
+    title: 'Commander Slain',
+    text: 'A lucky bolt finds the enemy captain. Without his voice the assault falters into chaos.',
+    good: true,
+    effect: { kind: 'attackMultiplier', factor: 0.5 },
+  },
+  {
+    id: 'mud-and-rain',
+    title: 'Mud and Rain',
+    text: 'The skies open. The approach turns to knee-deep mud and the enemy slogs forward at a crawl.',
+    good: true,
+    effect: { kind: 'attackDelta', amount: -3 },
+  },
+  {
+    id: 'rallying-cry',
+    title: 'Rallying Cry',
+    text: 'A banner is raised high over the tile. The defenders roar and stand shoulder to shoulder.',
+    good: true,
+    effect: { kind: 'strengthDelta', amount: 1 },
+  },
+]
+
+/** Omens rolled for a whole city before its defense. */
+export const BATTLE_EVENT_DEFS: BattleEvent[] = [
+  {
+    id: 'enemy-famine',
+    title: 'Famine in the Enemy Camp',
+    text: 'Scouts report the enemy supply wagons burned on the road. Their soldiers march hungry.',
+    good: true,
+    effect: { kind: 'attackBonus', amount: -1 },
+  },
+  {
+    id: 'master-masons',
+    title: 'Master Masons',
+    text: 'A guild of masons arrives from the capital and reinforces every wall and doorway in town.',
+    good: true,
+    effect: { kind: 'tileDefense', amount: 1 },
+  },
+  {
+    id: 'volunteers',
+    title: 'Volunteers',
+    text: 'Farmers and smiths answer the call to arms, swelling the ranks of the garrison.',
+    good: true,
+    effect: { kind: 'garrisonPicks', amount: 1 },
+  },
+  {
+    id: 'war-chest',
+    title: 'War Chest',
+    text: 'The city elders open the old vaults to pay for the defense.',
+    good: true,
+    effect: { kind: 'gold', amount: 3 },
+  },
+  {
+    id: 'favorable-omens',
+    title: 'Favorable Omens',
+    text: 'A white stag was seen at dawn. The priests say the heavens are with the city.',
+    good: true,
+    effect: { kind: 'goodEventChance', amount: 0.15 },
+  },
+  {
+    id: 'royal-envoy',
+    title: 'Royal Envoy',
+    text: 'A rider from the king brings letters of credit and a promise of support.',
+    good: true,
+    effect: { kind: 'draftSize', amount: 1 },
+  },
+  {
+    id: 'wandering-sellswords',
+    title: 'Wandering Sellswords',
+    text: 'A band of mercenaries passing through agrees to stand on the walls for room and board.',
+    good: true,
+    effect: { kind: 'recruits', amount: 1 },
+  },
+  {
+    id: 'veteran-horde',
+    title: 'Veteran Horde',
+    text: 'The banners on the horizon belong to hardened veterans of a dozen sieges.',
+    good: false,
+    effect: { kind: 'attackBonus', amount: 1 },
+  },
+  {
+    id: 'rotten-timber',
+    title: 'Rotten Timber',
+    text: 'Years of neglect have left beams soft with rot. The buildings will not hold as they should.',
+    good: false,
+    effect: { kind: 'tileDefense', amount: -1 },
+  },
+  {
+    id: 'second-army',
+    title: 'Second Army',
+    text: 'A second column joins the siege from the hills. There are simply more of them.',
+    good: false,
+    effect: { kind: 'extraAttacks', amount: 1 },
+  },
+  {
+    id: 'desertion',
+    title: 'Desertion',
+    text: 'Overnight, a company slipped out through the postern gate and fled.',
+    good: false,
+    effect: { kind: 'garrisonPicks', amount: -1 },
+  },
+  {
+    id: 'ill-omens',
+    title: 'Ill Omens',
+    text: 'Crows gather on the Keep and the wells run red. Nobody expects fortune to smile.',
+    good: false,
+    effect: { kind: 'goodEventChance', amount: -0.2 },
+  },
+  {
+    id: 'camp-fever',
+    title: 'Camp Fever',
+    text: 'A sickness spreads through the barracks. The garrison takes to the walls pale and coughing.',
+    good: false,
+    effect: { kind: 'unitHealthLoss', amount: 1 },
+  },
+  {
+    id: 'earthquake',
+    title: 'Earthquake',
+    text: 'The ground heaves in the night. Cracks run through the stone before the first enemy arrives.',
+    good: false,
+    effect: { kind: 'tileDamage', amount: 2, count: 2 },
+  },
+]

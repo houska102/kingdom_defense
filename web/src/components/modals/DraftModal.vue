@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import MobileModal from '@/components/mobile/MobileModal.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 import UnitCard from '@/components/units/UnitCard.vue'
 import { chooseCardTarget, pickCard, skipDraft, state } from '@/game/store'
 
@@ -12,7 +12,7 @@ const unitCard = computed(() =>
 </script>
 
 <template>
-  <MobileModal v-if="open" :title="`Day ${state.day} survived`" :closable="false" centered>
+  <AppModal v-if="open" :title="`Day ${state.day} survived`" :closable="false" centered>
     <p class="hint">Make a choice: pick one card. Next-city cards are kept for later.</p>
     <div class="list">
       <button
@@ -47,7 +47,7 @@ const unitCard = computed(() =>
     <template #footer>
       <button class="btn secondary" @click="skipDraft">Skip</button>
     </template>
-  </MobileModal>
+  </AppModal>
 </template>
 
 <style lang="scss" scoped>

@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import { ALL_TILE_DEFS } from '@/game/data'
 import { tileDefense } from '@/game/entities'
 import { placeTile, removeTile, state, tileAt } from '@/game/store'
-import MobileModal from './MobileModal.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 
 const props = defineProps<{ cell: number }>()
 const emit = defineEmits<{ close: [] }>()
@@ -28,9 +28,11 @@ function remove() {
 </script>
 
 <template>
-  <MobileModal :title="tile ? tile.def.name : 'Build'" @close="emit('close')">
+  <AppModal :title="tile ? tile.def.name : 'Build'" @close="emit('close')">
     <div v-if="tile" class="current">
-      <span class="stats">DEF {{ tileDefense(tile) }} / HP {{ tile.health }}/{{ tile.def.health }}</span>
+      <span class="stats"
+        >DEF {{ tileDefense(tile) }} / HP {{ tile.health }}/{{ tile.def.health }}</span
+      >
       <span class="desc">{{ tile.def.description }}</span>
       <p v-if="tile.prebuilt" class="hint">Prebuilt: cannot be moved or replaced.</p>
       <button v-else class="btn secondary" @click="remove">Remove</button>
@@ -40,7 +42,12 @@ function remove() {
       <h3 v-if="tile">Replace with</h3>
       <p v-if="available.length === 0" class="hint">No buildings left to place.</p>
       <div class="list">
-        <button v-for="{ def, count } in available" :key="def.id" class="item" @click="build(def.id)">
+        <button
+          v-for="{ def, count } in available"
+          :key="def.id"
+          class="item"
+          @click="build(def.id)"
+        >
           <span class="title">
             {{ def.name }} <span class="count">x{{ count }}</span>
           </span>
@@ -49,7 +56,7 @@ function remove() {
         </button>
       </div>
     </template>
-  </MobileModal>
+  </AppModal>
 </template>
 
 <style lang="scss" scoped>

@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { DRAFT_SIZE, applyCard, draftSize, rollDraft } from './cards'
+import { applyCard, draftSize, rollDraft } from './cards'
 import {
   ALL_TILE_DEFS,
   ALL_UNIT_DEFS,
   CAMPAIGN_LENGTH,
+  DRAFT_SIZE,
   TILE_DEFS,
   UNIT_DEFS,
   UNLOCKABLE_TILES,
@@ -42,6 +43,8 @@ const makeState = (): GameState => {
     fallReason: null,
     fallenUnits: 0,
     escapedGold: 0,
+    attackCharge: 0,
+    notices: [],
     cityIndex: 0,
     cityResults: [],
     tileUnlocks: {},

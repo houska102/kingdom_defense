@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { incomingAttacks, setSpeed, state, tileById, togglePause } from '@/game/store'
-import { DAY_TICKS, SPEEDS } from '@/game/ticks'
+import { DAY_TICKS, SPEEDS } from '@/game/data'
 
 const incomingNames = computed(() =>
   incomingAttacks()
@@ -74,7 +74,7 @@ const hint = computed(() => {
   flex: 1;
   height: 8px;
   border-radius: 4px;
-  background: rgba(0, 0, 0, 0.35);
+  background: $color-track;
   overflow: hidden;
 
   .fill {

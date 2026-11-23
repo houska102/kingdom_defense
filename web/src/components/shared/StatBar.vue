@@ -41,7 +41,7 @@ const title = computed(() => {
   display: flex;
   height: 14px;
   border-radius: 3px;
-  background: rgba(0, 0, 0, 0.35);
+  background: $color-track;
   overflow: hidden;
 
   .fill,

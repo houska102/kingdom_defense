@@ -1,18 +1,13 @@
 import { attackCount } from './attacks'
+import { splitAbsorbed } from './combat'
+import {
+  ATTACK_CHARGE_THRESHOLD,
+  ATTACK_ROLL_SPREAD,
+  ATTACKS_PER_DAY_FACTOR,
+  DAY_TICKS,
+} from './data'
 import type { Rng } from './rng'
 import type { Unit } from './types'
-
-/** Real time of one tick at 1x speed. */
-export const TICK_MS = 1000
-export const SPEEDS = [1, 2, 4]
-/** Ticks in a day. Each day ends with income, upkeep and the card draft. */
-export const DAY_TICKS = 20
-/** Ticks a fight lasts once it starts. */
-export const ATTACK_TICKS = 4
-/** Idle units regain 1 endurance every this many ticks. */
-export const ENDURANCE_REGEN_TICKS = 5
-/** A day sees this many times `attackCount` attacks. */
-export const ATTACKS_PER_DAY_FACTOR = 1.5
 
 /** Ticks played in the current city, counted from the start of day 1. */
 export function cityTick(day: number, tick: number): number {
@@ -29,10 +24,26 @@ export function spawnRate(day: number, gridSize: number, extraAttacks = 0): numb
   return (attackCount(day, gridSize) * ATTACKS_PER_DAY_FACTOR + extraAttacks) / DAY_TICKS
 }
 
-/** Attacks spawning this tick: the whole part of the rate, plus one more by chance for the rest. */
-export function spawnCount(day: number, gridSize: number, extraAttacks: number, rng: Rng): number {
-  const rate = spawnRate(day, gridSize, extraAttacks)
-  return Math.floor(rate) + (rng.next() < rate % 1 ? 1 : 0)
+/** Lowest and highest charge a spawn tick can roll on `day`. The range moves up, never widens. */
+export function attackChargeRange(
+  day: number,
+  gridSize: number,
+  extraAttacks = 0,
+): [number, number] {
+  const mean = spawnRate(day, gridSize, extraAttacks) * ATTACK_CHARGE_THRESHOLD
+  const min = Math.max(0, Math.round(mean - ATTACK_ROLL_SPREAD / 2))
+  return [min, min + ATTACK_ROLL_SPREAD]
+}
+
+/** Charge added to the next attack this tick. */
+export function rollAttackCharge(
+  day: number,
+  gridSize: number,
+  extraAttacks: number,
+  rng: Rng,
+): number {
+  const [min, max] = attackChargeRange(day, gridSize, extraAttacks)
+  return rng.int(min, max)
 }
 
 /** Share of `total` dealt on fight tick `elapsed` (0-based). The shares of all ticks sum to `total`. */
@@ -50,9 +61,7 @@ export function remainingPortion(total: number, elapsed: number, duration: numbe
  * Returns what it lost.
  */
 export function applyAbsorbed(unit: Unit, amount: number, cost = 1) {
-  const total = amount * cost
-  const enduranceLoss = Math.min(total, unit.endurance)
-  const healthLoss = Math.min(total - enduranceLoss, unit.health)
+  const { enduranceLoss, healthLoss } = splitAbsorbed(amount, unit, cost)
   unit.endurance -= enduranceLoss
   unit.health -= healthLoss
   return { enduranceLoss, healthLoss }

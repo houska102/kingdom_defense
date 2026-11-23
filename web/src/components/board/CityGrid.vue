@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { FRAME_CELLS } from '@/canvas/cityScene'
+import type { GridHighlight } from '@/composables/useBoardInteraction'
 import { attackOnTile, state, tileAt } from '@/game/store'
 import AttackBanner from './AttackBanner.vue'
 import CityCanvas from './CityCanvas.vue'
@@ -8,12 +9,14 @@ import GridCell from './GridCell.vue'
 
 const props = defineProps<{
   /** Highlights cells that react to clicks in the current interaction. */
-  highlight: 'empty' | 'filled' | 'attacked' | 'alive' | null
+  highlight: GridHighlight
 }>()
 
 const emit = defineEmits<{ cellClick: [cell: number] }>()
 
-const cells = computed(() => Array.from({ length: state.gridSize * state.gridSize }, (_, cell) => cell))
+const cells = computed(() =>
+  Array.from({ length: state.gridSize * state.gridSize }, (_, cell) => cell),
+)
 
 /** Keeps the cells inside the terrain frame drawn on the canvas. Percent padding follows the width. */
 const gridStyle = computed(() => ({
@@ -39,10 +42,7 @@ function isActive(cell: number): boolean {
 </script>
 
 <template>
-  <div
-    class="battlefield"
-    :class="`from-${state.attackDirection}`"
-  >
+  <div class="battlefield" :class="`from-${state.attackDirection}`">
     <AttackBanner class="banner" />
     <div class="city-board">
       <CityCanvas />

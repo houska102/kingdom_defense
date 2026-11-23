@@ -1,27 +1,32 @@
+import {
+  ATTACK_COUNT_DAYS,
+  ATTACK_STRENGTH_PER_DAY,
+  ATTACK_STRENGTH_SPREAD,
+  BASE_ATTACK_COUNT,
+  BASE_ATTACK_STRENGTH,
+  DEEP_ATTACK_FACTOR,
+  ESCALATION_DAY,
+} from './data'
 import { hasPassive } from './entities'
 import type { Rng } from './rng'
 import type { Attack, Direction, EnemyDef, Tile } from './types'
 
 export const DIRECTIONS: Direction[] = ['north', 'east', 'south', 'west']
 
-/** Attacks on tiles behind the front line (rank > 0) hit at this fraction of their strength. */
-export const DEEP_ATTACK_FACTOR = 0.5
-
-/** After this day every day adds one attack on top of the grid cap. */
-export const ESCALATION_DAY = 10
-
 /** Attacks per day, capped at the width of the grid until the city outlasts `ESCALATION_DAY`. */
 export function attackCount(day: number, gridSize = Infinity): number {
-  return Math.min(2 + Math.floor(day / 2), gridSize) + Math.max(0, day - ESCALATION_DAY)
+  const growing = BASE_ATTACK_COUNT + Math.floor(day / ATTACK_COUNT_DAYS)
+  return Math.min(growing, gridSize) + Math.max(0, day - ESCALATION_DAY)
 }
 
 export function baseAttackStrength(day: number, bonus = 0): number {
-  return 3 + day * 1.5 + bonus
+  return BASE_ATTACK_STRENGTH + day * ATTACK_STRENGTH_PER_DAY + bonus
 }
 
 /** Random strength of one attack on `day`, reduced for targets behind the front line. */
 export function rollAttackStrength(day: number, rng: Rng, bonus = 0, deep = false): number {
-  const strength = Math.max(1, Math.round(baseAttackStrength(day, bonus) + rng.int(-1, 1)))
+  const spread = rng.int(-ATTACK_STRENGTH_SPREAD, ATTACK_STRENGTH_SPREAD)
+  const strength = Math.max(1, Math.round(baseAttackStrength(day, bonus) + spread))
   return deep ? Math.ceil(strength * DEEP_ATTACK_FACTOR) : strength
 }
 

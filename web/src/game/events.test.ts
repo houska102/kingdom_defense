@@ -1,14 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_TILE_DEFS, ALL_UNIT_DEFS } from './data'
+import { ALL_TILE_DEFS, ALL_UNIT_DEFS, EVENT_DEFS, GOOD_EVENT_CHANCE } from './data'
 import { createTile, createUnit } from './entities'
-import {
-  EVENT_DEFS,
-  GOOD_EVENT_CHANCE,
-  eventModifiers,
-  goodEventChance,
-  inspiringBonus,
-  rollEvents,
-} from './events'
+import { eventModifiers, goodEventChance, inspiringBonus, rollEvents } from './events'
 import { createRng } from './rng'
 import type { Attack, GameEvent } from './types'
 

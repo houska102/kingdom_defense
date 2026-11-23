@@ -2,7 +2,7 @@
 import { computed, watch } from 'vue'
 import TileExtras from '@/components/board/TileExtras.vue'
 import TileInfo from '@/components/board/TileInfo.vue'
-import MobileModal from '@/components/mobile/MobileModal.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 import { tileById } from '@/game/store'
 
 const props = defineProps<{ tileId: string }>()
@@ -16,9 +16,9 @@ watch(tile, (current) => {
 </script>
 
 <template>
-  <MobileModal v-if="tile" :title="tile.def.name" @close="emit('close')">
+  <AppModal v-if="tile" :title="tile.def.name" @close="emit('close')">
     <TileInfo :tile="tile">
       <TileExtras :tile="tile" />
     </TileInfo>
-  </MobileModal>
+  </AppModal>
 </template>

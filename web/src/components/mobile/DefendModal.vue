@@ -7,20 +7,19 @@ import StatBar from '@/components/shared/StatBar.vue'
 import UnitCard from '@/components/units/UnitCard.vue'
 import { useMobile } from '@/composables/useMobile'
 import {
-  assignUnit,
-  attackOfUnit,
+  awaitingOrders,
   holdTicks,
-  incomingAttacks,
-  isUnitLocked,
+  isLockedElsewhere,
   remainingPreview,
   resume,
   state,
   tileById,
-  unassignUnit,
+  toggleDefend,
+  unitsAvailableFor,
   unitsOnAttack,
 } from '@/game/store'
 import type { Attack } from '@/game/types'
-import MobileModal from './MobileModal.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 
 const props = defineProps<{ attack: Attack }>()
 const emit = defineEmits<{ close: [] }>()
@@ -32,26 +31,10 @@ const tile = computed(() => tileById(props.attack.tileId))
 const tileDamage = computed(() => remainingPreview(props.attack)?.tileDamage ?? 0)
 const fighting = computed(() => props.attack.status === 'fighting')
 const assigned = computed(() => unitsOnAttack(props.attack.id))
-/** Resting units first, then units on other attacks, units locked in other fights last. */
-const available = computed(() => {
-  const ids = new Set(assigned.value.map((u) => u.id))
-  const others = state.units.filter((u) => !ids.has(u.id))
-  return [
-    ...others.filter((u) => !attackOfUnit(u.id)),
-    ...others.filter((u) => attackOfUnit(u.id) && !isUnitLocked(u.id)),
-    ...others.filter((u) => isUnitLocked(u.id)),
-  ]
-})
-const awaitingOrders = computed(() => state.paused && incomingAttacks().length > 0)
+const available = computed(() => unitsAvailableFor(props.attack.id))
 
-/** Units locked in another fight can't be sent, locked units here can't be recalled. */
-const lockedElsewhere = (unitId: string) =>
-  isUnitLocked(unitId) && !state.assignments[props.attack.id]?.includes(unitId)
-
-function toggle(unitId: string) {
-  if (state.assignments[props.attack.id]?.includes(unitId)) unassignUnit(unitId)
-  else assignUnit(unitId, props.attack.id)
-}
+const lockedElsewhere = (unitId: string) => isLockedElsewhere(unitId, props.attack.id)
+const toggle = (unitId: string) => toggleDefend(unitId, props.attack.id)
 
 function startFight() {
   resume()
@@ -60,11 +43,7 @@ function startFight() {
 </script>
 
 <template>
-  <MobileModal
-    :title="`Defend ${tile?.def.name ?? ''}`"
-    :wide="!mobile"
-    @close="emit('close')"
-  >
+  <AppModal :title="`Defend ${tile?.def.name ?? ''}`" :wide="!mobile" @close="emit('close')">
     <template v-if="tile">
       <StatBar
         class="tile-health"
@@ -77,7 +56,7 @@ function startFight() {
         <TileExtras :tile="tile" />
       </TileInfo>
     </template>
-    <AttackRow :attack="attack" />
+    <AttackRow :attack="attack" :show-assigned="false" />
 
     <p v-if="state.units.length === 0" class="hint">Your whole garrison has fallen.</p>
 
@@ -110,7 +89,9 @@ function startFight() {
         <p class="hint">
           Click a unit to send it here. Units on incoming attacks are moved, units in a running
           fight can't leave it.
-          <template v-if="fighting">This fight is on, units sent now fight at half strength.</template>
+          <template v-if="fighting"
+            >This fight is on, units sent now fight at half strength.</template
+          >
         </p>
         <div class="list">
           <UnitCard
@@ -147,12 +128,12 @@ function startFight() {
     </div>
 
     <template #footer>
-      <button v-if="awaitingOrders" class="btn" @click="startFight">Resume</button>
-      <button class="btn" :class="{ secondary: awaitingOrders }" @click="emit('close')">
+      <button v-if="awaitingOrders()" class="btn" @click="startFight">Resume</button>
+      <button class="btn" :class="{ secondary: awaitingOrders() }" @click="emit('close')">
         Done
       </button>
     </template>
-  </MobileModal>
+  </AppModal>
 </template>
 
 <style lang="scss" scoped>

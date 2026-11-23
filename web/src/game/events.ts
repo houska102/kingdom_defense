@@ -1,69 +1,8 @@
 import type { CombatModifiers } from './combat'
+import { EVENT_CHANCE, EVENT_DEFS, GOOD_EVENT_CHANCE } from './data'
 import { passiveTotal } from './entities'
 import type { Rng } from './rng'
 import type { Attack, GameEvent, Tile, TriggeredEvent, Unit } from './types'
-
-export const EVENT_CHANCE = 0.2
-export const GOOD_EVENT_CHANCE = 0.7
-
-export const EVENT_DEFS: GameEvent[] = [
-  {
-    id: 'siege-ladders',
-    title: 'Siege Ladders',
-    text: 'Ladders slam against the stone. Dozens more raiders scramble up before the defenders can push them off.',
-    good: false,
-    effect: { kind: 'attackDelta', amount: 3 },
-  },
-  {
-    id: 'berserker-charge',
-    title: 'Berserker Charge',
-    text: 'Howling warriors stripped to the waist hurl themselves forward, heedless of their own lives.',
-    good: false,
-    effect: { kind: 'attackMultiplier', factor: 1.5 },
-  },
-  {
-    id: 'sappers',
-    title: 'Sappers',
-    text: 'The ground shudders. Enemy diggers have tunneled beneath the foundations, and the walls give way.',
-    good: false,
-    effect: { kind: 'ignoreDefense' },
-  },
-  {
-    id: 'exhausted-defenders',
-    title: 'Exhausted Defenders',
-    text: 'Sleepless nights catch up with the garrison. Arms grow heavy and shields drop low.',
-    good: false,
-    effect: { kind: 'strengthDelta', amount: -1 },
-  },
-  {
-    id: 'boiling-oil',
-    title: 'Boiling Oil',
-    text: 'A cauldron tips from the parapet. Screams echo below as the first wave melts away.',
-    good: true,
-    effect: { kind: 'defenseDelta', amount: 2 },
-  },
-  {
-    id: 'commander-slain',
-    title: 'Commander Slain',
-    text: 'A lucky bolt finds the enemy captain. Without his voice the assault falters into chaos.',
-    good: true,
-    effect: { kind: 'attackMultiplier', factor: 0.5 },
-  },
-  {
-    id: 'mud-and-rain',
-    title: 'Mud and Rain',
-    text: 'The skies open. The approach turns to knee-deep mud and the enemy slogs forward at a crawl.',
-    good: true,
-    effect: { kind: 'attackDelta', amount: -3 },
-  },
-  {
-    id: 'rallying-cry',
-    title: 'Rallying Cry',
-    text: 'A banner is raised high over the tile. The defenders roar and stand shoulder to shoulder.',
-    good: true,
-    effect: { kind: 'strengthDelta', amount: 1 },
-  },
-]
 
 /** Chance that a triggered event is good, raised by `goodEventBonus` passives of standing tiles. */
 export function goodEventChance(tiles: Tile[]): number {
@@ -109,7 +48,10 @@ export function eventModifiers(event: GameEvent, attack: Attack): EventOutcome {
   const effect = event.effect
   switch (effect.kind) {
     case 'attackDelta':
-      return { attack: { ...attack, strength: Math.max(0, attack.strength + effect.amount) }, mods: {} }
+      return {
+        attack: { ...attack, strength: Math.max(0, attack.strength + effect.amount) },
+        mods: {},
+      }
     case 'attackMultiplier': {
       const scaled = attack.strength * effect.factor
       const strength = effect.factor >= 1 ? Math.ceil(scaled) : Math.floor(scaled)

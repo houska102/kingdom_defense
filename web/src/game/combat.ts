@@ -1,3 +1,4 @@
+import { RUSH_STRENGTH_FACTOR } from './data'
 import { absorbCost, enemyAttackBonus, enemyPassive } from './enemies'
 import { tileDefense } from './entities'
 import type { Attack, Tile, Unit } from './types'
@@ -20,9 +21,6 @@ export interface CombatResult {
   unitDamage: UnitDamage[]
   tileDamage: number
 }
-
-/** Units rushed into a running fight count with this fraction of their strength (rounded up). */
-export const RUSH_STRENGTH_FACTOR = 0.5
 
 export interface CombatModifiers {
   defenseBonus?: number
@@ -91,11 +89,19 @@ function ownBonus(unit: Unit, others: Unit[], ctx: StrengthContext): number {
   }
 }
 
-/** Damage a unit absorbs comes off endurance first, then health, at `cost` per point. */
-export function splitAbsorbed(absorbed: number, endurance: number, cost = 1) {
+/**
+ * Damage a unit absorbs comes off endurance first, then health, at `cost` per point.
+ * Losses never go past what the unit has.
+ */
+export function splitAbsorbed(
+  absorbed: number,
+  unit: Pick<Unit, 'endurance' | 'health'>,
+  cost = 1,
+) {
   const total = absorbed * cost
-  const enduranceLoss = Math.min(total, endurance)
-  return { enduranceLoss, healthLoss: total - enduranceLoss }
+  const enduranceLoss = Math.min(total, unit.endurance)
+  const healthLoss = Math.min(total - enduranceLoss, unit.health)
+  return { enduranceLoss, healthLoss }
 }
 
 /**
@@ -139,7 +145,7 @@ export function resolveAttack(
   const unitDamage = units.map((unit, i) => ({
     unitId: unit.id,
     absorbed: shares[i],
-    ...splitAbsorbed(shares[i], unit.endurance, cost),
+    ...splitAbsorbed(shares[i], unit, cost),
   }))
 
   return {

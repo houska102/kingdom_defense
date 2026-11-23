@@ -1,5 +1,14 @@
 import { garrisonPool, isLastCity } from './campaign'
-import { UNLOCKABLE_TILES, UNLOCKABLE_UNITS } from './data'
+import {
+  DRAFT_SIZE,
+  FORTIFY_AMOUNT,
+  REPAIR_AMOUNT,
+  REST_HEAL,
+  TRIBUTE_MAX,
+  TRIBUTE_MIN,
+  UNLOCKABLE_TILES,
+  UNLOCKABLE_UNITS,
+} from './data'
 import { createUnit, maxEndurance, nextId, passiveTotal } from './entities'
 import type { Rng } from './rng'
 import type { Card, GameState, Tile, TileDef, UnitDef } from './types'
@@ -39,9 +48,9 @@ const TEMPLATES: CardTemplate[] = [
     make: (state) => ({
       id: nextId(state, 'card'),
       name: 'Repair',
-      description: 'Restore 4 health to a tile.',
+      description: `Restore ${REPAIR_AMOUNT} health to a tile.`,
       target: 'tile',
-      effect: { kind: 'repairTile', amount: 4 },
+      effect: { kind: 'repairTile', amount: REPAIR_AMOUNT },
       nextCity: false,
     }),
   },
@@ -50,9 +59,9 @@ const TEMPLATES: CardTemplate[] = [
     make: (state) => ({
       id: nextId(state, 'card'),
       name: 'Fortify',
-      description: 'A tile permanently gets +1 defense.',
+      description: `A tile permanently gets +${FORTIFY_AMOUNT} defense.`,
       target: 'tile',
-      effect: { kind: 'fortifyTile', amount: 1 },
+      effect: { kind: 'fortifyTile', amount: FORTIFY_AMOUNT },
       nextCity: false,
     }),
   },
@@ -61,9 +70,9 @@ const TEMPLATES: CardTemplate[] = [
     make: (state) => ({
       id: nextId(state, 'card'),
       name: 'Rest',
-      description: 'A unit regains full endurance and 1 health.',
+      description: `A unit regains full endurance and ${REST_HEAL} health.`,
       target: 'unit',
-      effect: { kind: 'restUnit', heal: 1 },
+      effect: { kind: 'restUnit', heal: REST_HEAL },
       nextCity: false,
     }),
   },
@@ -84,7 +93,7 @@ const TEMPLATES: CardTemplate[] = [
   {
     nextCity: false,
     make: (state, rng) => {
-      const amount = rng.int(1, 3)
+      const amount = rng.int(TRIBUTE_MIN, TRIBUTE_MAX)
       return {
         id: nextId(state, 'card'),
         name: `Tribute (${amount} gold)`,
@@ -126,8 +135,6 @@ const TEMPLATES: CardTemplate[] = [
     },
   },
 ]
-
-export const DRAFT_SIZE = 3
 
 /** Cards offered per draft, raised by `draftBonus` passives of standing tiles. */
 export function draftSize(tiles: Tile[]): number {

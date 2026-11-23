@@ -7,7 +7,8 @@ Only the way the player interacts with it differs.
 
 - At a viewport width of **900px or less** the mobile layout is used, otherwise the desktop layout.
 - `web/src/composables/useMobile.ts` watches `matchMedia('(max-width: 900px)')`.
-- `web/src/App.vue` renders `MobileGame` on mobile and the three-column layout on desktop.
+- `web/src/App.vue` renders `MobileGame` on mobile and `DesktopGame` (three columns) on desktop.
+  Both use `useBoardInteraction` for cell clicks, highlights and the Defend modal.
 - Resizing the window switches layouts live, the game state is kept.
 
 ## Overview
@@ -50,7 +51,7 @@ The battle runs on ticks (see the Ticks section in `Game_idea.txt`). Both layout
   day's ticks, Pause / Resume, speed 1x / 2x / 4x, and a hint line ("New attack on X! Send defenders,
   then Resume." in red while an attack waits for orders).
 - The clock (`useGameClock`, mounted once in `App.vue`): ticks while the battle isn't paused and no
-  event modal is open. Space toggles pause, a hidden tab pauses.
+  event modal is open. Space toggles pause (not while focus is in a modal), a hidden tab pauses.
 - An open `DefendModal` holds the ticks (`holdTicks` in the store). Closing it lets time continue,
   unless the game was paused.
 - A new attack pauses the game and opens its `DefendModal` on its own (`useDefendModal`).
@@ -78,7 +79,7 @@ Desktop:
   - right: **defending this attack**, the units assigned here. Clicking one recalls it while the
     attack is still incoming.
 - Above the columns: the tile's health bar (tile damage still to come in yellow),
-  tile info and the attack info (`AttackRow`), same as mobile.
+  tile info and the attack info (`AttackRow` without its defender chips), same as mobile.
 - Clicking a tile that isn't attacked still opens the building info.
 
 Mobile:
@@ -102,24 +103,27 @@ until a card is picked or skipped, running fights carry over into the next day.
   on mobile it fills the bottom bar.
 
 The cards and the garrison are single-column lists on both layouts. On desktop the popup is centered
-(`MobileModal`'s `centered` prop) and the side panel keeps the time controls, treasury and Attacks panel
+(`AppModal`'s `centered` prop) and the side panel keeps the time controls, treasury and Attacks panel
 behind it.
 
 ## Shared
 
 - Game rules, store and state, including the mobile-only helpers `assignUnit`, `placeTile(cell, defId)`
   and `cancelPendingCard`.
-- `EventModal` (battle omens and per-attack events), always on top of the mobile modals.
+- `AppModal`: the one modal shell. Escape closes the topmost closable modal, focus moves into it
+  and back on close. Its `top` prop keeps a modal above all others.
+- `EventModal` (battle omens and per-attack events), an `AppModal` with `top`.
 - `DraftModal` (end of day card draft), see Card draft above.
 - `DefendModal` is shared by both layouts. It switches on `useMobile()`: one tap-to-toggle list on mobile,
-  two columns on desktop (`MobileModal` takes a `wide` prop for the wider, top-anchored desktop shell).
+  two columns on desktop (`AppModal` takes a `wide` prop for the wider, top-anchored desktop shell).
 - Panel components reused inside the mobile modals: `AttackRow`, `UnitCard`, `UnitPicker`,
   `GameOver`, `BattleEventsPanel`, `TreasuryPanel`, `TurnLog`, `UnlocksPanel`, `SetupHint`.
 - `UnitCard` shows the damage an assigned unit still takes in its fight (its event included):
   yellow segments on its health and endurance bars, a "Takes -X end, -Y hp" line, red with
   "will die!" when the hit is lethal. Badges: "Fighting at X, n ticks", "Defending X" (incoming
   attack) or "Resting".
-- `CityGrid` and `GridCell`, with tighter spacing and fonts at 900px or less.
+- `CityGrid` and `GridCell` (attack badges in `CellAttackOverlay`), with tighter spacing and fonts
+  at `$mobile-max` (900px) or less.
   The Refugee Caravan's gold is its own badge on the cell, so it stays visible on dense grids
   where the defense line is hidden.
 
@@ -127,11 +131,12 @@ behind it.
 
 Mobile-only components live in `web/src/components/mobile/`:
 - `MobileGame.vue`: mobile root (header, info buttons, grid, bottom action bar, modal routing).
-- `MobileModal.vue`: shared modal shell.
 - `BuildModal.vue`, `GarrisonModal.vue`, `DefendModal.vue` (also used on desktop).
 
 Shared battle pieces:
 - `web/src/components/modals/DraftModal.vue`: the end of day card draft popup.
 - `web/src/components/layout/TimeControls.vue`: day, tick progress, pause and speed.
-- `web/src/composables/useGameClock.ts`: the tick interval, space to pause, pause on hidden tab.
+- `web/src/composables/useGameClock.ts`: runs the tick loop (`clock.ts`), space to pause, pause on hidden tab.
+- `web/src/composables/clock.ts`: tick loop on elapsed real time. A late timer catches up to 4 ticks,
+  paused time is never caught up, a speed change keeps the current tick's progress.
 - `web/src/composables/useDefendModal.ts`: which attack the Defend modal shows, opens on new attacks.

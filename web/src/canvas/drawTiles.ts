@@ -56,7 +56,8 @@ const rect = (g: Graphics, c: Cell, u1: number, v1: number, u2: number, v2: numb
 const poly = (g: Graphics, c: Cell, points: [number, number][]) =>
   g.poly(points.flatMap(([u, v]) => [c.x(u), c.y(v)]))
 
-const circle = (g: Graphics, c: Cell, u: number, v: number, r: number) => g.circle(c.x(u), c.y(v), r * c.s)
+const circle = (g: Graphics, c: Cell, u: number, v: number, r: number) =>
+  g.circle(c.x(u), c.y(v), r * c.s)
 
 const outline = (c: Cell) => ({ width: Math.max(1, c.s * 0.015), color: OUTLINE })
 
@@ -151,10 +152,15 @@ function drawBoulder(g: Graphics, s: number, rock: Rock) {
   const outlineAt = (scale: number, offset: number) =>
     radii.flatMap((r, i) => {
       const a = (i / radii.length) * Math.PI * 2
-      return [(rock.x + offset + Math.cos(a) * r * scale) * s, (rock.y + offset + Math.sin(a) * r * scale) * s]
+      return [
+        (rock.x + offset + Math.cos(a) * r * scale) * s,
+        (rock.y + offset + Math.sin(a) * r * scale) * s,
+      ]
     })
   g.poly(outlineAt(1, rock.r * 0.25)).fill({ color: 0x000000, alpha: 0.3 })
-  g.poly(outlineAt(1, 0)).fill(BOULDER).stroke({ width: Math.max(1, s * 0.012), color: ROCK_FACE })
+  g.poly(outlineAt(1, 0))
+    .fill(BOULDER)
+    .stroke({ width: Math.max(1, s * 0.012), color: ROCK_FACE })
   g.poly(outlineAt(0.5, -rock.r * 0.2)).fill(shade(BOULDER, 1.2))
 }
 
@@ -262,7 +268,9 @@ function drawWall(g: Graphics, c: Cell, tile: SceneTile) {
 
   drawWallArms(g, c, tile.links, style)
   const half = style.post / 2
-  rect(g, c, 0.5 - half, 0.5 - half, 0.5 + half, 0.5 + half).fill(style.fill).stroke(stroke)
+  rect(g, c, 0.5 - half, 0.5 - half, 0.5 + half, 0.5 + half)
+    .fill(style.fill)
+    .stroke(stroke)
   // Crenellations on the post.
   const merlon = style.post / 5
   for (const [du, dv] of [
@@ -312,7 +320,15 @@ function shadow(g: Graphics, c: Cell, u1: number, v1: number, u2: number, v2: nu
 }
 
 /** Gable roof seen from above: two slopes meeting at a horizontal ridge. */
-function gableRoof(g: Graphics, c: Cell, u1: number, v1: number, u2: number, v2: number, color: number) {
+function gableRoof(
+  g: Graphics,
+  c: Cell,
+  u1: number,
+  v1: number,
+  u2: number,
+  v2: number,
+  color: number,
+) {
   const vm = (v1 + v2) / 2
   shadow(g, c, u1, v1, u2, v2)
   rect(g, c, u1, v1, u2, vm).fill(shade(color, 1.15))
@@ -324,7 +340,15 @@ function gableRoof(g: Graphics, c: Cell, u1: number, v1: number, u2: number, v2:
 }
 
 /** Hip roof seen from above: four slopes meeting at a ridge (or a point when square). */
-function hipRoof(g: Graphics, c: Cell, u1: number, v1: number, u2: number, v2: number, color: number) {
+function hipRoof(
+  g: Graphics,
+  c: Cell,
+  u1: number,
+  v1: number,
+  u2: number,
+  v2: number,
+  color: number,
+) {
   const h = Math.min(u2 - u1, v2 - v1) / 2
   const um = (u1 + u2) / 2
   const vm = (v1 + v2) / 2
@@ -377,7 +401,9 @@ function squareMerlons(g: Graphics, c: Cell, u1: number, v1: number, u2: number,
     ]) {
       const cu = Math.min(Math.max(u, u1 + m / 2), u2 - m / 2)
       const cv = Math.min(Math.max(v, v1 + m / 2), v2 - m / 2)
-      rect(g, c, cu - m / 2, cv - m / 2, cu + m / 2, cv + m / 2).fill(STONE).stroke(outline(c))
+      rect(g, c, cu - m / 2, cv - m / 2, cu + m / 2, cv + m / 2)
+        .fill(STONE)
+        .stroke(outline(c))
     }
   }
 }
@@ -413,7 +439,9 @@ function drawWatchtower(g: Graphics, c: Cell) {
     const a = (i / merlons) * Math.PI * 2
     const u = 0.5 + Math.cos(a) * 0.215
     const v = 0.5 + Math.sin(a) * 0.215
-    rect(g, c, u - 0.025, v - 0.025, u + 0.025, v + 0.025).fill(STONE).stroke(line)
+    rect(g, c, u - 0.025, v - 0.025, u + 0.025, v + 0.025)
+      .fill(STONE)
+      .stroke(line)
   }
   cone(g, c, 0.5, 0.5, 0.16, 0x3d5f8c)
 }
@@ -478,6 +506,78 @@ function drawCaravan(g: Graphics, c: Cell) {
   g.stroke({ width: Math.max(1, c.s * 0.012), color: 0xb5a684 })
 }
 
+/** Timber platform with the throwing arm swung back, counterweight below and shot stacked aside. */
+function drawTrebuchet(g: Graphics, c: Cell) {
+  const line = outline(c)
+  const wood = 0x7a5a3a
+  const darkWood = 0x5c3a1a
+  shadow(g, c, 0.26, 0.32, 0.74, 0.74)
+  rect(g, c, 0.26, 0.32, 0.74, 0.74).fill(wood).stroke(line)
+  for (const v of [0.42, 0.53, 0.64]) {
+    g.moveTo(c.x(0.26), c.y(v)).lineTo(c.x(0.74), c.y(v))
+  }
+  g.stroke({ width: Math.max(1, c.s * 0.008), color: darkWood })
+
+  // A-frame uprights on both sides of the axle.
+  for (const u of [0.32, 0.62])
+    rect(g, c, u, 0.44, u + 0.06, 0.58)
+      .fill(darkWood)
+      .stroke(line)
+  g.moveTo(c.x(0.35), c.y(0.51))
+    .lineTo(c.x(0.65), c.y(0.51))
+    .stroke({ width: Math.max(1, c.s * 0.02), color: 0x3b3b3b })
+
+  // Throwing arm reaching toward the enemy, sling hanging off its tip.
+  rect(g, c, 0.48, 0.16, 0.52, 0.66).fill(0x8b6a45).stroke(line)
+  g.moveTo(c.x(0.5), c.y(0.16))
+    .lineTo(c.x(0.57), c.y(0.21))
+    .stroke({ width: Math.max(1, c.s * 0.008), color: 0xe8dcc0 })
+  circle(g, c, 0.58, 0.22, 0.025).fill(0x5d5d5d).stroke(line)
+
+  rect(g, c, 0.42, 0.6, 0.58, 0.72).fill(0x5d5d5d).stroke(line)
+  for (const [u, v] of [
+    [0.67, 0.67],
+    [0.71, 0.63],
+    [0.71, 0.7],
+  ]) {
+    circle(g, c, u, v, 0.028).fill(STONE_DARK).stroke(line)
+  }
+}
+
+/** Fenced dirt yard with a doghouse, a water bowl and a bone. */
+function drawKennels(g: Graphics, c: Cell) {
+  const line = outline(c)
+  shadow(g, c, 0.22, 0.3, 0.78, 0.74)
+  rect(g, c, 0.22, 0.3, 0.78, 0.74).fill(0x7d6440)
+  const corners: [number, number][] = [
+    [0.22, 0.3],
+    [0.78, 0.3],
+    [0.78, 0.74],
+    [0.22, 0.74],
+  ]
+  corners.forEach((from, i) => drawStakes(g, c, from, corners[(i + 1) % 4], 0.018))
+  g.fill(0x8b5a2b).stroke({ width: Math.max(1, c.s * 0.008), color: 0x5c3a1a })
+
+  gableRoof(g, c, 0.3, 0.38, 0.54, 0.58, 0x7a4a2e)
+  rect(g, c, 0.38, 0.58, 0.46, 0.62).fill(0x2a1a10)
+
+  circle(g, c, 0.66, 0.64, 0.04).fill(STONE).stroke(line)
+  circle(g, c, 0.66, 0.64, 0.024).fill(0x3d5f8c)
+
+  const bone = 0xe8dcc0
+  g.moveTo(c.x(0.6), c.y(0.44))
+    .lineTo(c.x(0.7), c.y(0.48))
+    .stroke({ width: Math.max(1, c.s * 0.018), color: bone })
+  for (const [u, v] of [
+    [0.6, 0.425],
+    [0.59, 0.455],
+    [0.7, 0.465],
+    [0.71, 0.495],
+  ]) {
+    circle(g, c, u, v, 0.014).fill(bone)
+  }
+}
+
 function roofColor(defId: string): number {
   let hash = 0
   for (const ch of defId) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
@@ -509,4 +609,6 @@ const TILE_DRAWERS: Record<string, TileDrawer> = {
   barracks: drawBarracks,
   ballista: drawBallista,
   refugeeCaravan: drawCaravan,
+  trebuchet: drawTrebuchet,
+  kennels: drawKennels,
 }

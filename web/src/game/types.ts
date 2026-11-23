@@ -258,6 +258,11 @@ export interface BattleEvent {
   effect: BattleEffect
 }
 
+export interface Notice {
+  title: string
+  text: string
+}
+
 export type Phase = 'setup' | 'battle' | 'draft' | 'cityFallen' | 'campaignOver'
 
 export interface TurnReport {
@@ -318,4 +323,8 @@ export interface GameState extends CampaignProgress {
   fallenUnits: number
   /** Gold carried away by escaped tiles, added to the treasury when the next city starts. */
   escapedGold: number
+  /** Builds up every spawn tick, an attack hits each time it reaches `ATTACK_CHARGE_THRESHOLD`. */
+  attackCharge: number
+  /** Messages shown one by one. Ticks stop until they are seen. */
+  notices: Notice[]
 }

@@ -61,7 +61,7 @@ header {
     }
   }
 
-  @media (max-width: 900px) {
+  @media (max-width: $mobile-max) {
     flex-wrap: wrap;
     gap: $spacing;
 

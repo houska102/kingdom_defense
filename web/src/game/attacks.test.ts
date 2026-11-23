@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import {
-  ESCALATION_DAY,
   attackCount,
   baseAttackStrength,
   exposedSides,
@@ -10,8 +9,7 @@ import {
   spawnAttack,
   type SpawnContext,
 } from './attacks'
-import { ALL_TILE_DEFS, TILE_DEFS } from './data'
-import { ENEMY_DEFS } from './enemies'
+import { ALL_TILE_DEFS, ENEMY_DEFS, ESCALATION_DAY, TILE_DEFS } from './data'
 import { createRng } from './rng'
 import type { Attack, Direction, Tile } from './types'
 
@@ -37,7 +35,12 @@ const idMaker = () => {
 }
 
 const rankOf = (tiles: Tile[], cell: number, direction: Direction) =>
-  frontlineRank(tiles.find((t) => t.cell === cell)!, tiles, direction, GRID)
+  frontlineRank(
+    tiles.find((t) => t.cell === cell)!,
+    tiles,
+    direction,
+    GRID,
+  )
 
 const attacking = (tiles: Tile[]) => new Set(tiles.map((t) => t.id))
 

@@ -5,13 +5,13 @@ import {
   ALL_UNIT_DEFS,
   CITY_CONFIGS,
   DEFAULT_PALETTE,
+  ENEMY_FACTIONS,
   FIXED_ATTACK_DIRECTION,
   GARRISON_PICK_RATIO,
   GRID_SIZES,
   MIN_GARRISON_PICKS,
   UNIT_DEFS,
 } from './data'
-import { ENEMY_FACTIONS } from './enemies'
 import { createTile, tilePassives } from './entities'
 import type { Rng } from './rng'
 import type { CampaignProgress, Card, CityConfig, GameState, Tile, Unit, UnitDef } from './types'
@@ -43,7 +43,8 @@ export function garrisonPicks(poolSize: number): number {
 }
 
 /** Gold a unit costs at the end of each day. */
-export const upkeepOf = (def: UnitDef) => (def.passive?.kind === 'paidBlade' ? def.passive.upkeep : 0)
+export const upkeepOf = (def: UnitDef) =>
+  def.passive?.kind === 'paidBlade' ? def.passive.upkeep : 0
 
 /** Units with upkeep don't use a garrison pick and don't count toward the pool size for picks. */
 export const isFreePick = (def: UnitDef) => def.passive?.kind === 'paidBlade'
@@ -121,6 +122,8 @@ export function createCity(progress: CampaignProgress, nextId: number, rng: Rng)
     fallReason: null,
     fallenUnits: 0,
     escapedGold: 0,
+    attackCharge: 0,
+    notices: [],
   }
   for (const p of config.prebuilt) {
     const tile = createTile(state, ALL_TILE_DEFS[p.defId], p.y * state.gridSize + p.x)

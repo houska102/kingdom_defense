@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ENEMY_DEFS, RAIDERS_NAME } from './enemies'
+import { ATTACK_CHARGE_THRESHOLD, ATTACK_TICKS, DAY_TICKS, ENEMY_DEFS, RAIDERS_NAME } from './data'
 import { tileDefense } from './entities'
 import * as store from './store'
-import { ATTACK_TICKS, DAY_TICKS, cityTick } from './ticks'
+import { cityTick } from './ticks'
 import type { Attack, BattleEvent } from './types'
 
 const { state } = store
@@ -35,6 +35,7 @@ function startBattle(layout = defaultLayout) {
 /** Plays one tick, clearing whatever would stop it: events, the draft and pauses. */
 function playTick() {
   while (store.currentEvent()) store.acknowledgeEvent()
+  while (store.currentNotice()) store.acknowledgeNotice()
   if (state.phase === 'draft') store.skipDraft()
   if (state.paused) store.resume()
   store.tick()
@@ -121,6 +122,42 @@ describe('battle ticks', () => {
     store.resume()
     expect(attack.status).toBe('fighting')
     expect(state.paused).toBe(false)
+  })
+
+  it('spawns an attack each time the charge reaches the threshold', () => {
+    startBattle()
+    state.attackCharge = ATTACK_CHARGE_THRESHOLD - 1
+    store.tick()
+    expect(state.attacks).toHaveLength(1)
+    expect(state.attackCharge).toBeLessThan(ATTACK_CHARGE_THRESHOLD)
+  })
+
+  it('shows a notice for a merged attack and waits until it is seen', () => {
+    startBattle()
+    for (const tile of state.tiles) {
+      makeAttack(tile.id, 1).status = 'fighting'
+    }
+    state.paused = false
+    state.attackCharge = ATTACK_CHARGE_THRESHOLD - 1
+    store.tick()
+
+    expect(state.attacks).toHaveLength(state.tiles.length)
+    expect(store.currentNotice()?.title).toBe('Reinforcements arrive')
+    expect(state.paused).toBe(true)
+    expect(store.canTick()).toBe(false)
+
+    store.acknowledgeNotice()
+    expect(store.currentNotice()).toBeUndefined()
+    expect(state.paused).toBe(false)
+    expect(store.canTick()).toBe(true)
+  })
+
+  it('stays paused after the last notice while new attacks wait for orders', () => {
+    startBattle()
+    makeAttack(state.tiles[0].id, 5)
+    state.notices.push({ title: 'Test', text: '' })
+    store.acknowledgeNotice()
+    expect(state.paused).toBe(true)
   })
 
   it.each([1, 7, 42, 1234, 99999])(
@@ -299,11 +336,14 @@ describe('enemy passives at the end of a fight', () => {
   it.each([
     [5, 2],
     [3, 3],
-  ])('goblin sappers lower the defense of a damaged tile for good (ATK %i)', (strength, defense) => {
-    const wall = tileAtCell(1)
-    fightOut(makeAttack(wall.id, strength, 'goblinSappers'))
-    expect(tileDefense(wall)).toBe(defense)
-  })
+  ])(
+    'goblin sappers lower the defense of a damaged tile for good (ATK %i)',
+    (strength, defense) => {
+      const wall = tileAtCell(1)
+      fightOut(makeAttack(wall.id, strength, 'goblinSappers'))
+      expect(tileDefense(wall)).toBe(defense)
+    },
+  )
 })
 
 describe('tick-timed buildings', () => {

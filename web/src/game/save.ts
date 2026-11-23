@@ -1,21 +1,49 @@
+import { isSavedState, loadState, saveState } from './serialize'
 import type { GameState } from './types'
 
 const SAVE_KEY = 'kingdom_defense.save'
-/** Bump whenever the shape of GameState changes, older saves are then discarded. */
-export const SAVE_VERSION = 8
+/** Bump whenever the saved shape changes and add a migration from the previous version. */
+export const SAVE_VERSION = 10
+/** Longest a change waits before it is saved. */
+export const SAVE_DELAY_MS = 1500
 
 export interface SaveData {
   state: GameState
   seed: number
 }
 
+/** Upgrades the saved state of version `n` to version `n + 1`. Older versions are discarded. */
+const MIGRATIONS: Record<number, (state: unknown) => unknown> = {
+  // Version 8 kept whole definitions, version 9 keeps their ids.
+  8: (state) => saveState(state as GameState),
+  // Version 10 added the attack charge and notices.
+  9: (state) => ({ ...(state as object), attackCharge: 0, notices: [] }),
+}
+
+/** The game in a parsed save, migrated to the current version, or null if it can't be used. */
+export function parseSave(data: unknown): SaveData | null {
+  if (typeof data !== 'object' || data === null) return null
+  const { version, seed } = data as { version?: unknown; seed?: unknown }
+  if (typeof version !== 'number' || typeof seed !== 'number') return null
+  let state = (data as { state?: unknown }).state
+  for (let v = version; v < SAVE_VERSION; v++) {
+    const migrate = MIGRATIONS[v]
+    if (!migrate || !state) return null
+    try {
+      state = migrate(state)
+    } catch {
+      return null
+    }
+  }
+  if (version > SAVE_VERSION || !isSavedState(state)) return null
+  const loaded = loadState(state)
+  return loaded && { state: loaded, seed }
+}
+
 export function loadSave(): SaveData | null {
   try {
     const raw = localStorage.getItem(SAVE_KEY)
-    if (!raw) return null
-    const data = JSON.parse(raw)
-    if (data?.version !== SAVE_VERSION || typeof data.seed !== 'number' || !data.state) return null
-    return { state: data.state, seed: data.seed }
+    return raw ? parseSave(JSON.parse(raw)) : null
   } catch {
     return null
   }
@@ -23,8 +51,26 @@ export function loadSave(): SaveData | null {
 
 export function writeSave(state: GameState, seed: number) {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ version: SAVE_VERSION, seed, state }))
+    const data = { version: SAVE_VERSION, seed, state: saveState(state) }
+    localStorage.setItem(SAVE_KEY, JSON.stringify(data))
   } catch {
     // Storage unavailable or full, the game keeps running unsaved.
   }
+}
+
+/**
+ * Batches saves: `schedule` writes once, at most `delay` ms after the first change,
+ * `flush` writes at once.
+ */
+export function createSaver(write: () => void, delay = SAVE_DELAY_MS) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const flush = () => {
+    clearTimeout(timer)
+    timer = undefined
+    write()
+  }
+  const schedule = () => {
+    timer ??= setTimeout(flush, delay)
+  }
+  return { schedule, flush }
 }

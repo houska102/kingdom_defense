@@ -1,14 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import { attackCount } from './attacks'
-import { UNIT_DEFS } from './data'
+import {
+  ATTACK_CHARGE_THRESHOLD,
+  ATTACK_ROLL_SPREAD,
+  ATTACKS_PER_DAY_FACTOR,
+  DAY_TICKS,
+  UNIT_DEFS,
+} from './data'
 import { createUnit } from './entities'
 import { createRng } from './rng'
 import {
-  ATTACKS_PER_DAY_FACTOR,
-  DAY_TICKS,
   applyAbsorbed,
+  attackChargeRange,
   remainingPortion,
-  spawnCount,
+  rollAttackCharge,
   spawnRate,
   tickPortion,
 } from './ticks'
@@ -47,23 +52,33 @@ describe('spawning', () => {
     expect(spawnRate(1, 4, 1)).toBe((daily + 1) / DAY_TICKS)
   })
 
-  it('spawns about the daily attack count per day on average', () => {
-    const rng = createRng(7)
-    const days = 500
-    let spawned = 0
-    for (let i = 0; i < days * DAY_TICKS; i++) spawned += spawnCount(4, 4, 0, rng)
-    expect(spawned / days).toBeCloseTo(attackCount(4, 4) * ATTACKS_PER_DAY_FACTOR, 0)
+  it('rolls charge within the day range', () => {
+    const rng = createRng(3)
+    const [min, max] = attackChargeRange(1, 4)
+    for (let i = 0; i < 200; i++) {
+      const roll = rollAttackCharge(1, 4, 0, rng)
+      expect(roll).toBeGreaterThanOrEqual(min)
+      expect(roll).toBeLessThanOrEqual(max)
+    }
   })
 
-  it('spawns several attacks in one tick once the rate passes 1', () => {
-    const rng = createRng(3)
-    const extra = DAY_TICKS * 2
-    const rate = spawnRate(1, 4, extra)
-    for (let i = 0; i < 20; i++) {
-      const count = spawnCount(1, 4, extra, rng)
-      expect(count).toBeGreaterThanOrEqual(Math.floor(rate))
-      expect(count).toBeLessThanOrEqual(Math.ceil(rate))
+  it('moves the charge range up each day without widening it', () => {
+    let previousMin = -1
+    for (let day = 1; day <= 15; day += 2) {
+      const [min, max] = attackChargeRange(day, 6)
+      expect(max - min).toBe(ATTACK_ROLL_SPREAD)
+      expect(min).toBeGreaterThan(previousMin)
+      previousMin = min
     }
+  })
+
+  it('charges about the daily attack count per day on average', () => {
+    const rng = createRng(7)
+    const days = 500
+    let charge = 0
+    for (let i = 0; i < days * DAY_TICKS; i++) charge += rollAttackCharge(4, 4, 0, rng)
+    const attacksPerDay = charge / ATTACK_CHARGE_THRESHOLD / days
+    expect(attacksPerDay).toBeCloseTo(attackCount(4, 4) * ATTACKS_PER_DAY_FACTOR, 0)
   })
 })
 

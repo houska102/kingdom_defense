@@ -91,9 +91,18 @@ export function terrainLayout(gridSize: number, direction: Direction): Terrain {
   const rect = (x1: number, y1: number, x2: number, y2: number): Rect => {
     const a = point(x1, y1)
     const b = point(x2, y2)
-    return { x1: Math.min(a.x, b.x), y1: Math.min(a.y, b.y), x2: Math.max(a.x, b.x), y2: Math.max(a.y, b.y) }
+    return {
+      x1: Math.min(a.x, b.x),
+      y1: Math.min(a.y, b.y),
+      x2: Math.max(a.x, b.x),
+      y2: Math.max(a.y, b.y),
+    }
   }
-  const rock = (x: number, y: number, r: number): Rock => ({ ...point(x, y), r, seed: Math.floor(rand() * 1e6) })
+  const rock = (x: number, y: number, r: number): Rock => ({
+    ...point(x, y),
+    r,
+    seed: Math.floor(rand() * 1e6),
+  })
   const sideways = direction === 'east' || direction === 'west'
 
   const boulders: Rock[] = []

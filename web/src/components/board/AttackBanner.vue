@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { FACTION_NAMES } from '@/game/enemies'
+import { FACTION_NAMES } from '@/game/data'
 import { state } from '@/game/store'
 import type { Direction } from '@/game/types'
 
@@ -12,7 +12,9 @@ const LABELS: Record<Direction, string> = {
   west: 'West',
 }
 
-const vertical = computed(() => state.attackDirection === 'east' || state.attackDirection === 'west')
+const vertical = computed(
+  () => state.attackDirection === 'east' || state.attackDirection === 'west',
+)
 </script>
 
 <template>
@@ -38,7 +40,7 @@ const vertical = computed(() => state.attackDirection === 'east' || state.attack
   gap: $spacing;
   padding: $spacing;
   border-radius: $radius;
-  background: rgba(224, 86, 63, 0.15);
+  background: rgba($color-attack, 0.15);
   color: $color-attack;
   font-weight: 700;
   font-size: 14px;

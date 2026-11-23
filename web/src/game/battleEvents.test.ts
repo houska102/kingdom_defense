@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import {
-  BATTLE_EVENT_DEFS,
-  MAX_BATTLE_EVENTS,
-  MIN_BATTLE_EVENTS,
-  battleTotal,
-  describeBattleEffect,
-  rollBattleEvents,
-} from './battleEvents'
+import { battleTotal, describeBattleEffect, rollBattleEvents } from './battleEvents'
+import { BATTLE_EVENT_DEFS, MAX_BATTLE_EVENTS, MIN_BATTLE_EVENTS } from './data'
 import { createRng } from './rng'
 import type { BattleEvent } from './types'
 
