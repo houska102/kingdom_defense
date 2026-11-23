@@ -1,6 +1,6 @@
 import { hasPassive } from './entities'
 import type { Rng } from './rng'
-import type { Attack, Direction, Tile } from './types'
+import type { Attack, Direction, EnemyDef, Tile } from './types'
 
 export const DIRECTIONS: Direction[] = ['north', 'east', 'south', 'west']
 
@@ -181,11 +181,14 @@ export interface SpawnContext {
   /** Ticks a new fight lasts. */
   duration: number
   bonus?: number
+  /** Typed enemy of a new attack, undefined for plain Raiders. */
+  rollEnemy?: () => EnemyDef | undefined
 }
 
 /**
  * Spawns one attack as a new incoming attack on a free target. When every target is already
- * under attack, its strength merges into a random running attack instead (`isNew` false).
+ * under attack, its strength merges into a random running attack instead (`isNew` false),
+ * which keeps its enemy type.
  */
 export function spawnAttack(ctx: SpawnContext): { attack: Attack; isNew: boolean } | undefined {
   const { day, rng, bonus = 0 } = ctx
@@ -202,6 +205,7 @@ export function spawnAttack(ctx: SpawnContext): { attack: Attack; isNew: boolean
       duration: ctx.duration,
       elapsed: 0,
       tileDamageDealt: 0,
+      enemy: ctx.rollEnemy?.(),
     }
     return { attack, isNew: true }
   }

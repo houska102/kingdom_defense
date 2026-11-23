@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { resolveAttack, splitProportionally, unitStrength } from './combat'
+import { resolveAttack, splitProportionally, unitStrength, type StrengthContext } from './combat'
+import { ENEMY_DEFS } from './enemies'
 import type { Attack, Tile, TileDef, Unit, UnitDef } from './types'
 
 const tileDef: TileDef = { id: 't', name: 'Tile', defense: 2, health: 8, description: '' }
@@ -178,6 +179,68 @@ describe('resolveAttack with rushed reinforcements', () => {
     const other = unit('o', { ...unitDef, endurance: 5 })
     const r = resolveAttack(attack(20), tile, [bearer, other], 0, { rushed: [bearer.id] })
     expect(r.unitDamage.map((d) => d.absorbed)).toEqual([1, 4])
+  })
+})
+
+describe('resolveAttack with enemy passives', () => {
+  const typed = (strength: number, enemyId: string): Attack => ({
+    ...attack(strength),
+    enemy: ENEMY_DEFS.find((e) => e.id === enemyId)!,
+  })
+  const ctx = (overrides: Partial<StrengthContext> = {}): StrengthContext => ({
+    exposedSides: 0,
+    fallenUnits: 0,
+    ...overrides,
+  })
+
+  it('skeletons ignore unit attack reduction but not tower reduction', () => {
+    const archer = unit('archer', { ...unitDef, passive: { kind: 'attackReduction', amount: 1 } })
+    expect(resolveAttack(attack(10), tile, [archer], 1).reduction).toBe(2)
+    expect(resolveAttack(typed(10, 'skeletons'), tile, [archer], 1).reduction).toBe(1)
+  })
+
+  it('ghouls cost defenders 2 endurance or health per absorbed point', () => {
+    const r = resolveAttack(typed(4, 'ghouls'), tile, [unit()])
+    expect(r.unitDamage[0]).toMatchObject({ absorbed: 2, enduranceLoss: 2, healthLoss: 2 })
+    const rested = unit('rested', { ...unitDef, endurance: 5 })
+    const r2 = resolveAttack(typed(4, 'ghouls'), tile, [rested])
+    expect(r2.unitDamage[0]).toMatchObject({ absorbed: 2, enduranceLoss: 4, healthLoss: 0 })
+  })
+
+  it('wraiths ignore tile defense', () => {
+    const r = resolveAttack(typed(10, 'wraiths'), tile, [unit()])
+    expect(r.blockedByTile).toBe(0)
+    expect(r.tileDamage).toBe(7)
+  })
+
+  it('necromancer gains attack for each fallen unit', () => {
+    const r = resolveAttack(typed(10, 'necromancer'), tile, [], 0, {}, ctx({ fallenUnits: 3 }))
+    expect(r.incoming).toBe(13)
+    expect(r.tileDamage).toBe(11)
+  })
+
+  it('hellhounds gain attack only on tiles exposed from more than one side', () => {
+    const hounds = typed(10, 'hellhounds')
+    expect(resolveAttack(hounds, tile, [], 0, {}, ctx({ exposedSides: 1 })).incoming).toBe(10)
+    expect(resolveAttack(hounds, tile, [], 0, {}, ctx({ exposedSides: 2 })).incoming).toBe(13)
+  })
+
+  it('pit fiend lowers every defender by 1 strength, never below 0', () => {
+    const weak = unit('weak', { ...unitDef, strength: 1, endurance: 5 })
+    const strong = unit('strong', { ...unitDef, strength: 3, endurance: 5 })
+    const r = resolveAttack(typed(20, 'pitFiend'), tile, [weak, strong])
+    expect(r.unitDamage.map((d) => d.absorbed)).toEqual([0, 2])
+  })
+
+  it('trolls gain attack for each defender', () => {
+    expect(resolveAttack(typed(10, 'trolls'), tile, []).incoming).toBe(10)
+    expect(resolveAttack(typed(10, 'trolls'), tile, [unit('a'), unit('b')]).incoming).toBe(12)
+  })
+
+  it('war drums of other attacks raise every attack, raiders included', () => {
+    const r = resolveAttack(attack(10), tile, [], 0, {}, ctx({ warDrums: 2 }))
+    expect(r.incoming).toBe(12)
+    expect(r.tileDamage).toBe(10)
   })
 })
 

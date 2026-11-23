@@ -11,6 +11,7 @@ import {
   type SpawnContext,
 } from './attacks'
 import { ALL_TILE_DEFS, TILE_DEFS } from './data'
+import { ENEMY_DEFS } from './enemies'
 import { createRng } from './rng'
 import type { Attack, Direction, Tile } from './types'
 
@@ -189,6 +190,23 @@ describe('spawnAttack', () => {
     expect(merged.attack).toBe(running)
     expect(running.merged).toBe(1)
     expect(running.strength).toBeGreaterThan(before)
+  })
+
+  it('gives a new attack the rolled enemy type', () => {
+    const wraiths = ENEMY_DEFS.find((e) => e.id === 'wraiths')!
+    const spawned = spawnAttack({ ...spawnCtx(fullGrid()), rollEnemy: () => wraiths })!
+    expect(spawned.attack.enemy).toBe(wraiths)
+    expect(spawnAttack(spawnCtx(fullGrid()))!.attack.enemy).toBe(undefined)
+  })
+
+  it('keeps the running attack enemy type when another attack merges in', () => {
+    const [wraiths, imps] = ['wraiths', 'imps'].map((id) => ENEMY_DEFS.find((e) => e.id === id)!)
+    const tiles = makeTiles(1)
+    const first = spawnAttack({ ...spawnCtx(tiles), rollEnemy: () => wraiths })!.attack
+    const running = { ...first, status: 'fighting' as const }
+    const merged = spawnAttack({ ...spawnCtx(tiles, [running], 2), rollEnemy: () => imps })!
+    expect(merged.isNew).toBe(false)
+    expect(merged.attack.enemy).toBe(wraiths)
   })
 
   it('spawns nothing when no tile stands', () => {

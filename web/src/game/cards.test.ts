@@ -22,6 +22,7 @@ const makeState = (): GameState => {
     speed: 1,
     gridSize: 4,
     attackDirection: 'north',
+    enemyFaction: 'undead',
     nextId: 0,
     tiles: [],
     palette: {},

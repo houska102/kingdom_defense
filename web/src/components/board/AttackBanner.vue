@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { FACTION_NAMES } from '@/game/enemies'
 import { state } from '@/game/store'
 import type { Direction } from '@/game/types'
 
@@ -20,7 +21,10 @@ const vertical = computed(() => state.attackDirection === 'east' || state.attack
       {{ ARROWS[state.attackDirection] }} {{ ARROWS[state.attackDirection] }}
       {{ ARROWS[state.attackDirection] }}
     </span>
-    <span>Enemy approaches from the {{ LABELS[state.attackDirection] }}</span>
+    <span>
+      The {{ FACTION_NAMES[state.enemyFaction] }} approach from the
+      {{ LABELS[state.attackDirection] }}
+    </span>
   </div>
 </template>
 

@@ -16,8 +16,16 @@ import {
 } from './campaign'
 import { caravanGold as caravanGoldOf, fillHoards } from './caravan'
 import { applyCard, draftSize, rollDraft } from './cards'
-import { resolveAttack, type CombatResult, type StrengthContext } from './combat'
-import { ALL_TILE_DEFS, ALL_UNIT_DEFS } from './data'
+import { resolveAttack, splitAbsorbed, type CombatResult, type StrengthContext } from './combat'
+import { ALL_TILE_DEFS, ALL_UNIT_DEFS, SUMMON_DEFS } from './data'
+import {
+  RAIDERS_NAME,
+  absorbCost,
+  enemyAttackBonus,
+  enemyPassive,
+  rollEnemy,
+  warDrumsFrom,
+} from './enemies'
 import {
   createTile,
   createUnit,
@@ -27,6 +35,7 @@ import {
   maxEndurance,
   nextId,
   passiveTotal,
+  tileDefense,
   tilePassives,
 } from './entities'
 import { EVENT_CHANCE, eventModifiers, goodEventChance, inspiringBonus, rollEvents } from './events'
@@ -37,9 +46,11 @@ import {
   DAY_TICKS,
   ENDURANCE_REGEN_TICKS,
   applyAbsorbed,
+  cityTick,
   remainingPortion,
   spawnCount,
   tickPortion,
+  ticksUntil,
 } from './ticks'
 import type {
   Attack,
@@ -50,6 +61,8 @@ import type {
   GameEvent,
   GameState,
   Tile,
+  TilePassiveKind,
+  TimedPassive,
   TriggeredEvent,
   Unit,
   UnitDef,
@@ -120,6 +133,21 @@ export function cityReduction(tile: Tile): number {
   return passiveTotal(neighbors, 'adjacentAttackReduction')
 }
 
+/** Ticks a fight on `tile` lasts, shortened by adjacent standing `adjacentFightTicks` tiles. */
+export function fightDuration(tile: Tile): number {
+  const ticks = state.tiles
+    .filter((t) => t.health > 0 && isAdjacent(t.cell, tile.cell, state.gridSize))
+    .flatMap((t) => tilePassives(t, 'adjacentFightTicks'))
+    .map((p) => p.ticks)
+  return Math.min(ATTACK_TICKS, ...ticks)
+}
+
+/** Ticks until the tile's timed passive triggers again, undefined if it has none. */
+export function nextTrigger(tile: Tile): number | undefined {
+  const timed = (tile.def.passives ?? []).find((p): p is TimedPassive => 'every' in p)
+  return timed && ticksUntil(timed.every, state.day, state.tick)
+}
+
 /** Cheapest mercenary price offered by a standing tile, or undefined if none can hire. */
 export function mercenaryCost(): number | undefined {
   const costs = state.tiles
@@ -142,8 +170,19 @@ export function exposedSidesOf(tile: Tile): Direction[] {
   return exposedSides(tile, state.tiles, state.attackDirection, state.gridSize)
 }
 
-function combatContext(tile: Tile): StrengthContext {
-  return { exposedSides: exposedSidesOf(tile).length, fallenUnits: state.fallenUnits }
+function combatContext(tile: Tile, attack: Attack): StrengthContext {
+  return {
+    exposedSides: exposedSidesOf(tile).length,
+    fallenUnits: state.fallenUnits,
+    warDrums: warDrumsFrom(state.attacks, attack.id),
+  }
+}
+
+/** Attack added on top of `attack.strength` by its enemy passive and the War Drums of others. */
+export function enemyBonus(attack: Attack): number {
+  const tile = tileById(attack.tileId)
+  if (!tile) return 0
+  return enemyAttackBonus(attack, unitsOnAttack(attack.id), combatContext(tile, attack))
 }
 
 /** Outcome of the whole fight with the current defenders, as if it dealt everything at once. */
@@ -155,9 +194,9 @@ function resolveFight(attack: Attack, event?: GameEvent): CombatResult | undefin
     outcome.attack,
     tile,
     unitsOnAttack(attack.id),
-    cityReduction(tile),
+    cityReduction(tile) + (attack.shelled ?? 0),
     { ...outcome.mods, rushed: attack.rushed },
-    combatContext(tile),
+    combatContext(tile, attack),
   )
 }
 
@@ -169,13 +208,14 @@ export function remainingPreview(attack: Attack): CombatResult | undefined {
   const full = previewAttack(attack)
   if (!full) return undefined
   const left = (total: number) => remainingPortion(total, attack.elapsed, attack.duration)
+  const cost = absorbCost(attack)
   return {
     ...full,
     tileDamage: left(full.tileDamage),
     unitDamage: full.unitDamage.map((d) => {
       const absorbed = left(d.absorbed)
-      const enduranceLoss = Math.min(absorbed, unitById(d.unitId)?.endurance ?? 0)
-      return { unitId: d.unitId, absorbed, enduranceLoss, healthLoss: absorbed - enduranceLoss }
+      const endurance = unitById(d.unitId)?.endurance ?? 0
+      return { unitId: d.unitId, absorbed, ...splitAbsorbed(absorbed, endurance, cost) }
     }),
   }
 }
@@ -224,8 +264,8 @@ export function eventImpact(triggered: TriggeredEvent): EventImpact | undefined 
   if (!before || !after) return undefined
   return {
     tile,
-    attackBefore: attack.strength,
-    attackAfter: eventModifiers(triggered.event, attack).attack.strength,
+    attackBefore: before.incoming,
+    attackAfter: after.incoming,
     before,
     after,
   }
@@ -360,6 +400,7 @@ export function tick() {
   fightTick()
   if (state.phase !== 'battle') return
   regenTick()
+  buildingTick()
   if (state.tick >= DAY_TICKS) endDay()
   else spawnTick()
 }
@@ -387,9 +428,10 @@ function fightTick() {
     const tile = tileById(attack.tileId)
     const result = previewAttack(attack)
     if (!tile || !result) continue
+    const cost = absorbCost(attack)
     for (const d of result.unitDamage) {
       const unit = unitById(d.unitId)
-      if (unit) applyAbsorbed(unit, tickPortion(d.absorbed, attack.elapsed, attack.duration))
+      if (unit) applyAbsorbed(unit, tickPortion(d.absorbed, attack.elapsed, attack.duration), cost)
     }
     const damage = Math.min(
       tile.health,
@@ -401,6 +443,8 @@ function fightTick() {
   }
   removeFallenUnits()
   for (const attack of fighting) {
+    // Hellfire from a fight ended earlier in this loop can already have ended this one.
+    if (!state.attacks.some((a) => a.id === attack.id)) continue
     const tile = tileById(attack.tileId)
     if (!tile || tile.health === 0 || attack.elapsed >= attack.duration) endFight(attack)
   }
@@ -422,16 +466,21 @@ function removeFallenUnits() {
   removeUnits(new Set(fallen.map((u) => u.id)))
 }
 
-/** Frees the defenders with their after-fight endurance and settles an escape order. */
+/**
+ * Frees the defenders with their after-fight endurance, applies the enemy's end-of-fight passive
+ * and settles an escape order. Also ends incoming attacks whose tile burned down.
+ */
 function endFight(attack: Attack) {
   const tile = tileById(attack.tileId)
-  const cityRegen = passiveTotal(state.tiles, 'garrisonRegen')
-  for (const unit of unitsOnAttack(attack.id)) {
-    const unitRegen = unit.def.passive?.kind === 'enduranceRegen' ? unit.def.passive.amount : 0
-    unit.endurance = Math.min(
-      maxEndurance(unit, state.fallenUnits),
-      unit.endurance + 1 + unitRegen + cityRegen,
-    )
+  if (attack.status === 'fighting' && !enemyPassive(attack, 'torment')) {
+    const cityRegen = passiveTotal(state.tiles, 'garrisonRegen')
+    for (const unit of unitsOnAttack(attack.id)) {
+      const unitRegen = unit.def.passive?.kind === 'enduranceRegen' ? unit.def.passive.amount : 0
+      unit.endurance = Math.min(
+        maxEndurance(unit, state.fallenUnits),
+        unit.endurance + 1 + unitRegen + cityRegen,
+      )
+    }
   }
   state.attacks = state.attacks.filter((a) => a.id !== attack.id)
   delete state.assignments[attack.id]
@@ -445,6 +494,7 @@ function endFight(attack: Attack) {
       attack.tileDamageDealt > 0 ? `took ${attack.tileDamageDealt} damage` : 'the tile held'
     logLine(`${prefix}Attack on ${tile.def.name} ended, ${outcome}.`)
   }
+  if (attack.tileDamageDealt > 0) applyEnemyAftermath(attack, tile)
   if (!tile.escaping) return
   const away = escapes(tile, { tileDamage: attack.tileDamageDealt })
   delete tile.escaping
@@ -452,13 +502,107 @@ function endFight(attack: Attack) {
   else logLine(`${tile.def.name} could not break away.`)
 }
 
+/** Plunder, Undermine and Hellfire, applied when a fight that damaged its tile ends. */
+function applyEnemyAftermath(attack: Attack, tile: Tile) {
+  const enemy = attack.enemy
+  if (!enemy) return
+  const passive = enemy.passive
+  switch (passive.kind) {
+    case 'plunder': {
+      const stolen = Math.min(state.gold, passive.amount)
+      if (stolen === 0) return
+      state.gold -= stolen
+      logLine(`${enemy.name} stole ${stolen} gold (${state.gold} left).`)
+      return
+    }
+    case 'undermine': {
+      const lost = tile.health > 0 ? Math.min(passive.amount, tileDefense(tile)) : 0
+      if (lost === 0) return
+      tile.bonusDefense -= lost
+      logLine(`${enemy.name} undermined ${tile.def.name}, -${lost} defense for good.`)
+      return
+    }
+    case 'hellfire':
+      spreadHellfire(tile, passive.amount, enemy.name)
+      return
+  }
+}
+
+/** Damages every standing tile next to `tile`. Attacks on tiles that burn down end at once. */
+function spreadHellfire(tile: Tile, amount: number, source: string) {
+  const neighbors = state.tiles.filter(
+    (t) => t.health > 0 && isAdjacent(t.cell, tile.cell, state.gridSize),
+  )
+  if (neighbors.length === 0) return
+  logLine(`${source} set fire to ${neighbors.map((t) => t.def.name).join(', ')} (-${amount} HP).`)
+  for (const neighbor of neighbors) {
+    const damage = Math.min(neighbor.health, amount)
+    neighbor.health -= damage
+    const attack = attackOnTile(neighbor.id)
+    if (attack) attack.tileDamageDealt += damage
+    if (neighbor.health > 0) continue
+    if (attack) endFight(attack)
+    else logLine(`${neighbor.def.name} burned down!`)
+  }
+}
+
 function regenTick() {
-  const elapsed = (state.day - 1) * DAY_TICKS + state.tick
-  if (elapsed % ENDURANCE_REGEN_TICKS !== 0) return
+  if (cityTick(state.day, state.tick) % ENDURANCE_REGEN_TICKS !== 0) return
   for (const unit of state.units) {
     if (isUnitLocked(unit.id)) continue
     unit.endurance = Math.min(maxEndurance(unit, state.fallenUnits), unit.endurance + 1)
   }
+}
+
+/** Standing tiles with a passive of `kind`, paired with that passive. */
+function standingPassives<K extends TilePassiveKind>(kind: K) {
+  return state.tiles
+    .filter((t) => t.health > 0)
+    .flatMap((tile) => tilePassives(tile, kind).map((passive) => ({ tile, passive })))
+}
+
+const triggersNow = (passive: TimedPassive) =>
+  cityTick(state.day, state.tick) % passive.every === 0
+
+/** Field Hospitals, Trebuchets and Kennels act on their own timers. */
+function buildingTick() {
+  for (const { tile, passive } of standingPassives('fieldHeal')) {
+    if (triggersNow(passive)) fieldHeal(tile, passive.amount)
+  }
+  for (const { tile, passive } of standingPassives('bombard')) {
+    if (triggersNow(passive)) bombard(tile, passive.amount)
+  }
+  for (const { tile, passive } of standingPassives('summonUnit')) {
+    if (triggersNow(passive)) summonUnit(tile, SUMMON_DEFS[passive.unitDefId], passive.max)
+  }
+}
+
+/** Heals the unit missing the most health among those not fighting. */
+function fieldHeal(tile: Tile, amount: number) {
+  const missing = (u: Unit) => u.def.health - u.health
+  const wounded = state.units.filter((u) => !isUnitLocked(u.id) && missing(u) > 0)
+  if (wounded.length === 0) return
+  const unit = wounded.reduce((most, u) => (missing(u) > missing(most) ? u : most))
+  const healed = Math.min(amount, missing(unit))
+  unit.health += healed
+  logLine(`${tile.def.name} tended ${unit.def.name} (+${healed} HP).`)
+}
+
+/** Takes `amount` attack off the running fight with the highest effective attack. */
+function bombard(tile: Tile, amount: number) {
+  const fighting = state.attacks.filter((a) => a.status === 'fighting')
+  if (fighting.length === 0) return
+  const effective = (a: Attack) => previewAttack(a)?.effective ?? 0
+  const target = fighting.reduce((best, a) => (effective(a) > effective(best) ? a : best))
+  target.shelled = (target.shelled ?? 0) + amount
+  const name = tileById(target.tileId)?.def.name ?? '?'
+  logLine(`${tile.def.name} hit the attack on ${name} (-${amount} ATK).`)
+}
+
+function summonUnit(tile: Tile, def: UnitDef, max: number) {
+  if (state.units.filter((u) => u.def.id === def.id).length >= max) return
+  state.units.push(createUnit(state, def))
+  logLine(`${def.name} joined the garrison from the ${tile.def.name}.`)
 }
 
 /** New attacks pause the game so defenders can be sent before the fight starts. */
@@ -475,15 +619,19 @@ function spawnTick() {
       gridSize: state.gridSize,
       duration: ATTACK_TICKS,
       bonus: currentCity().attackBonus + battleModifier('attackBonus'),
+      rollEnemy: () => rollEnemy(state.enemyFaction, state.cityIndex, rng),
     })
     if (!spawned) continue
     const { attack, isNew } = spawned
-    const name = tileById(attack.tileId)?.def.name ?? '?'
+    const tile = tileById(attack.tileId)
+    const name = tile?.def.name ?? '?'
     if (isNew) {
+      if (tile) attack.duration = fightDuration(tile)
       state.attacks.push(attack)
       state.assignments[attack.id] = []
+      const enemy = attack.enemy?.name ?? RAIDERS_NAME
       const half = attack.deep ? ', half strength' : ''
-      logLine(`The enemy attacks ${name} (ATK ${attack.strength}${half}).`)
+      logLine(`The enemy attacks ${name} (${enemy}, ATK ${attack.strength}${half}).`)
     } else {
       logLine(`More enemies join the attack on ${name} (ATK ${attack.strength}).`)
     }

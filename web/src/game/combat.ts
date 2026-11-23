@@ -1,3 +1,4 @@
+import { absorbCost, enemyAttackBonus, enemyPassive } from './enemies'
 import { tileDefense } from './entities'
 import type { Attack, Tile, Unit } from './types'
 
@@ -58,6 +59,8 @@ export interface StrengthContext {
   exposedSides: number
   /** Units that died in the current city. */
   fallenUnits: number
+  /** Attack added by the War Drums of other attacks in the city. */
+  warDrums?: number
 }
 
 const NO_CONTEXT: StrengthContext = { exposedSides: 0, fallenUnits: 0 }
@@ -88,6 +91,13 @@ function ownBonus(unit: Unit, others: Unit[], ctx: StrengthContext): number {
   }
 }
 
+/** Damage a unit absorbs comes off endurance first, then health, at `cost` per point. */
+export function splitAbsorbed(absorbed: number, endurance: number, cost = 1) {
+  const total = absorbed * cost
+  const enduranceLoss = Math.min(total, endurance)
+  return { enduranceLoss, healthLoss: total - enduranceLoss }
+}
+
 /**
  * Resolves one attack against a tile and the units assigned to it.
  * `cityReduction` covers reductions from other tiles, such as adjacent watchtowers.
@@ -100,36 +110,42 @@ export function resolveAttack(
   mods: CombatModifiers = {},
   ctx: StrengthContext = NO_CONTEXT,
 ): CombatResult {
-  const unitReduction = units.reduce(
-    (sum, u) => sum + (u.def.passive?.kind === 'attackReduction' ? u.def.passive.amount : 0),
-    0,
-  )
-  const reduction = Math.min(attack.strength, unitReduction + cityReduction)
-  const effective = attack.strength - reduction
+  const incoming = attack.strength + enemyAttackBonus(attack, units, ctx)
+  const unitReduction = enemyPassive(attack, 'ignoreUnitReduction')
+    ? 0
+    : units.reduce(
+        (sum, u) => sum + (u.def.passive?.kind === 'attackReduction' ? u.def.passive.amount : 0),
+        0,
+      )
+  const reduction = Math.min(incoming, unitReduction + cityReduction)
+  const effective = incoming - reduction
 
-  const defense = mods.ignoreDefense ? 0 : Math.max(0, tileDefense(tile) + (mods.defenseBonus ?? 0))
+  const ignoreDefense = mods.ignoreDefense || !!enemyPassive(attack, 'incorporeal')
+  const defense = ignoreDefense ? 0 : Math.max(0, tileDefense(tile) + (mods.defenseBonus ?? 0))
   const blockedByTile = Math.min(effective, defense)
   let remaining = effective - blockedByTile
 
+  const strengthBonus = (mods.strengthBonus ?? 0) - (enemyPassive(attack, 'dread')?.amount ?? 0)
   const strengths = units.map((u) => {
-    const strength = Math.max(0, unitStrength(u, units, ctx) + (mods.strengthBonus ?? 0))
+    const strength = Math.max(0, unitStrength(u, units, ctx) + strengthBonus)
     return mods.rushed?.includes(u.id) ? Math.ceil(strength * RUSH_STRENGTH_FACTOR) : strength
   })
   const totalStrength = strengths.reduce((sum, s) => sum + s, 0)
   const absorbedByGarrison = Math.min(remaining, totalStrength)
   remaining -= absorbedByGarrison
 
+  const cost = absorbCost(attack)
   const shares = splitProportionally(absorbedByGarrison, strengths)
-  const unitDamage = units.map((unit, i) => {
-    const absorbed = shares[i]
-    const enduranceLoss = Math.min(absorbed, unit.endurance)
-    return { unitId: unit.id, absorbed, enduranceLoss, healthLoss: absorbed - enduranceLoss }
-  })
+  const unitDamage = units.map((unit, i) => ({
+    unitId: unit.id,
+    absorbed: shares[i],
+    ...splitAbsorbed(shares[i], unit.endurance, cost),
+  }))
 
   return {
     attackId: attack.id,
     tileId: tile.id,
-    incoming: attack.strength,
+    incoming,
     reduction,
     effective,
     blockedByTile,

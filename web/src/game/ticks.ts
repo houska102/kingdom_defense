@@ -14,6 +14,16 @@ export const ENDURANCE_REGEN_TICKS = 5
 /** A day sees this many times `attackCount` attacks. */
 export const ATTACKS_PER_DAY_FACTOR = 1.5
 
+/** Ticks played in the current city, counted from the start of day 1. */
+export function cityTick(day: number, tick: number): number {
+  return (day - 1) * DAY_TICKS + tick
+}
+
+/** Ticks left until something that triggers every `every` city ticks triggers again. */
+export function ticksUntil(every: number, day: number, tick: number): number {
+  return every - (cityTick(day, tick) % every)
+}
+
 /** Expected attacks per tick on `day`, spread so a whole day sees its share of attacks. */
 export function spawnRate(day: number, gridSize: number, extraAttacks = 0): number {
   return (attackCount(day, gridSize) * ATTACKS_PER_DAY_FACTOR + extraAttacks) / DAY_TICKS
@@ -35,10 +45,14 @@ export function remainingPortion(total: number, elapsed: number, duration: numbe
   return total - Math.floor((total * Math.min(elapsed, duration)) / duration)
 }
 
-/** Deals absorbed damage to a unit, endurance first, then health. Returns what it lost. */
-export function applyAbsorbed(unit: Unit, amount: number) {
-  const enduranceLoss = Math.min(amount, unit.endurance)
-  const healthLoss = Math.min(amount - enduranceLoss, unit.health)
+/**
+ * Deals absorbed damage to a unit, endurance first, then health, at `cost` per point.
+ * Returns what it lost.
+ */
+export function applyAbsorbed(unit: Unit, amount: number, cost = 1) {
+  const total = amount * cost
+  const enduranceLoss = Math.min(total, unit.endurance)
+  const healthLoss = Math.min(total - enduranceLoss, unit.health)
   unit.endurance -= enduranceLoss
   unit.health -= healthLoss
   return { enduranceLoss, healthLoss }

@@ -11,6 +11,7 @@ import {
   MIN_GARRISON_PICKS,
   UNIT_DEFS,
 } from './data'
+import { ENEMY_FACTIONS } from './enemies'
 import { createTile, tilePassives } from './entities'
 import type { Rng } from './rng'
 import type { CampaignProgress, Card, CityConfig, GameState, Tile, Unit, UnitDef } from './types'
@@ -109,6 +110,7 @@ export function createCity(progress: CampaignProgress, nextId: number, rng: Rng)
     attacks: [],
     assignments: {},
     battleEvents: rollBattleEvents(rng),
+    enemyFaction: rng.pick(ENEMY_FACTIONS),
     battleEventIndex: 0,
     pendingEvents: [],
     eventIndex: 0,

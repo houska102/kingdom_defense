@@ -19,10 +19,20 @@ export type TilePassive =
   | { kind: 'goldHoard'; amount: number }
   /** Can be sent away during the battle, taking its hoard to the next city. */
   | { kind: 'escape' }
+  /** Every `every` ticks, the most wounded unit that isn't fighting regains `amount` health. */
+  | { kind: 'fieldHeal'; amount: number; every: number }
+  /** Every `every` ticks, the strongest running fight gets -`amount` attack for the rest of it. */
+  | { kind: 'bombard'; amount: number; every: number }
+  /** Every `every` ticks, adds a `unitDefId` from `SUMMON_DEFS` while fewer than `max` are alive. */
+  | { kind: 'summonUnit'; unitDefId: string; every: number; max: number }
+  /** Fights on adjacent tiles last `ticks` ticks. */
+  | { kind: 'adjacentFightTicks'; ticks: number }
 
 export type TilePassiveKind = TilePassive['kind']
 /** Passive kinds that carry a numeric `amount`. */
 export type AmountPassiveKind = Extract<TilePassive, { amount: number }>['kind']
+/** Passives that trigger every `every` ticks of the battle. */
+export type TimedPassive = Extract<TilePassive, { every: number }>
 
 export type UnitPassive =
   | { kind: 'attackReduction'; amount: number }
@@ -44,6 +54,42 @@ export type UnitPassive =
   | { kind: 'bloodlust'; amount: number }
   /** +`amount` strength to every other unit defending the same attack. */
   | { kind: 'banner'; amount: number }
+
+export type EnemyFaction = 'undead' | 'demons' | 'orcs'
+
+export type EnemyPassive =
+  /** Unit `attackReduction` passives don't work against it. */
+  | { kind: 'ignoreUnitReduction' }
+  /** Each point of damage defenders absorb costs them `factor` endurance or health. */
+  | { kind: 'ravenous'; factor: number }
+  /** Tile defense is ignored. */
+  | { kind: 'incorporeal' }
+  /** +`amount` attack for each unit that died in the current city. */
+  | { kind: 'raiseDead'; amount: number }
+  /** Defenders regain no endurance when the fight ends. */
+  | { kind: 'torment' }
+  /** +`amount` attack when the tile is exposed from more than one side. */
+  | { kind: 'packHunter'; amount: number }
+  /** If the tile took damage, adjacent standing tiles take `amount` damage when the fight ends. */
+  | { kind: 'hellfire'; amount: number }
+  /** Each defender has -`amount` strength (floored at 0). */
+  | { kind: 'dread'; amount: number }
+  /** If the tile took damage, steals `amount` gold when the fight ends. */
+  | { kind: 'plunder'; amount: number }
+  /** If the tile took damage, it permanently loses `amount` defense when the fight ends. */
+  | { kind: 'undermine'; amount: number }
+  /** +`amount` attack for each defender on the attack. */
+  | { kind: 'overpower'; amount: number }
+  /** +`amount` attack to every other attack in the city while it lasts. */
+  | { kind: 'warDrums'; amount: number }
+
+export interface EnemyDef {
+  id: string
+  name: string
+  faction: EnemyFaction
+  description: string
+  passive: EnemyPassive
+}
 
 export interface TileDef {
   id: string
@@ -133,6 +179,10 @@ export interface Attack {
   tileDamageDealt: number
   /** Units sent in after the fight started, they fight at reduced strength. */
   rushed?: string[]
+  /** Typed enemy of the city's faction, undefined for plain Raiders. */
+  enemy?: EnemyDef
+  /** Attack taken off by `bombard` hits, for the rest of the fight. */
+  shelled?: number
 }
 
 export type CardTarget = 'tile' | 'unit' | null
@@ -239,6 +289,8 @@ export interface GameState extends CampaignProgress {
   speed: number
   gridSize: number
   attackDirection: Direction
+  /** Rolled when the city is created, its typed enemies join the attacks. */
+  enemyFaction: EnemyFaction
   nextId: number
   tiles: Tile[]
   /** Remaining count of each tile def that can still be placed during setup. */

@@ -1,17 +1,31 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ENEMY_DEFS, RAIDERS_NAME } from './enemies'
+import { tileDefense } from './entities'
 import * as store from './store'
-import { ATTACK_TICKS, DAY_TICKS } from './ticks'
-import type { Attack } from './types'
+import { ATTACK_TICKS, DAY_TICKS, cityTick } from './ticks'
+import type { Attack, BattleEvent } from './types'
 
 const { state } = store
 
-/** First city with the Keep behind a row of walls and houses, no omens, the first garrison picks. */
-function startBattle() {
-  store.restart()
-  state.battleEvents = []
+/** The Keep behind a row of walls and houses. */
+function defaultLayout() {
   store.placeTile(13, 'keep')
   for (const cell of [0, 1, 2]) store.placeTile(cell, 'wall')
   for (const cell of [3, 4, 5, 6]) store.placeTile(cell, 'house')
+}
+
+/** The default layout plus one `defId` tile on `cell`. */
+const withTile = (defId: string, cell: number) => () => {
+  defaultLayout()
+  state.palette[defId] = 1
+  store.placeTile(cell, defId)
+}
+
+/** First city with `layout` built, no omens, the first garrison picks. */
+function startBattle(layout = defaultLayout) {
+  store.restart()
+  state.battleEvents = []
+  layout()
   for (const def of store.garrisonPool()) {
     if (store.canPickUnit(def)) store.toggleUnit(def.id)
   }
@@ -24,6 +38,41 @@ function playTick() {
   if (state.phase === 'draft') store.skipDraft()
   if (state.paused) store.resume()
   store.tick()
+}
+
+/** Plays ticks until the city clock reaches `target`. */
+function playUntil(target: number) {
+  for (let i = 0; i < 500 && cityTick(state.day, state.tick) < target; i++) playTick()
+}
+
+/** A battle event that keeps new attacks from spawning, so test fights run alone. */
+const calm: BattleEvent = {
+  id: 'calm',
+  title: 'Calm',
+  text: '',
+  good: true,
+  effect: { kind: 'extraAttacks', amount: -100 },
+}
+
+const tileAtCell = (cell: number) => state.tiles.find((t) => t.cell === cell)!
+const unitOf = (defId: string) => state.units.find((u) => u.def.id === defId)!
+
+function makeAttack(tileId: string, strength: number, enemyId?: string, duration = ATTACK_TICKS) {
+  const attack: Attack = {
+    id: `attack-${tileId}`,
+    tileId,
+    strength,
+    merged: 0,
+    status: 'incoming',
+    duration,
+    elapsed: 0,
+    tileDamageDealt: 0,
+    enemy: ENEMY_DEFS.find((e) => e.id === enemyId),
+  }
+  state.attacks.push(attack)
+  state.assignments[attack.id] = []
+  state.paused = true
+  return attack
 }
 
 beforeEach(() => {
@@ -155,6 +204,16 @@ describe('battle ticks', () => {
     expect(absorbed(late.id)).toBe(Math.ceil(late.def.strength / 2))
   })
 
+  it('logs the enemy type of new attacks', () => {
+    startBattle()
+    for (let i = 0; i < 500 && state.attacks.length === 0; i++) {
+      if (state.phase === 'draft') store.skipDraft()
+      store.tick()
+    }
+    const enemy = state.attacks[0].enemy?.name ?? RAIDERS_NAME
+    expect(state.reports[0].lines.some((line) => line.includes(`(${enemy}, ATK`))).toBe(true)
+  })
+
   it('ends the day with a card draft and starts the next day after it', () => {
     startBattle()
     for (let i = 0; i < DAY_TICKS * 3 && state.phase !== 'draft'; i++) {
@@ -168,5 +227,167 @@ describe('battle ticks', () => {
 
     store.skipDraft()
     expect(state).toMatchObject({ phase: 'battle', day: 2, tick: 0 })
+  })
+})
+
+describe('enemy passives at the end of a fight', () => {
+  beforeEach(() => {
+    startBattle()
+    state.battleEvents = [calm]
+  })
+
+  /** Starts every incoming attack without events and plays until `attack` ends. */
+  function fightOut(attack: Attack) {
+    store.resume()
+    while (store.currentEvent()) store.acknowledgeEvent()
+    for (const a of state.attacks) delete a.event
+    for (let i = 0; i < ATTACK_TICKS; i++) playTick()
+    expect(state.attacks.some((a) => a.id === attack.id)).toBe(false)
+  }
+
+  it('ghouls cost defenders double endurance and health', () => {
+    const wall = tileAtCell(1)
+    const knights = unitOf('knights')
+    const attack = makeAttack(wall.id, 5, 'ghouls')
+    store.assignUnit(knights.id, attack.id)
+    fightOut(attack)
+    // 2 absorbed costs 4: both endurance, then 2 health, then 1 endurance back after the fight
+    expect(knights.health).toBe(knights.def.health - (4 - knights.def.endurance))
+    expect(knights.endurance).toBe(1)
+  })
+
+  it.each([
+    [undefined, 1],
+    ['imps', 0],
+  ])('torment stops defenders regaining endurance (%s)', (enemyId, regained) => {
+    const knights = unitOf('knights')
+    knights.endurance = 0
+    const attack = makeAttack(tileAtCell(1).id, 3, enemyId)
+    store.assignUnit(knights.id, attack.id)
+    fightOut(attack)
+    expect(knights.endurance).toBe(regained)
+  })
+
+  it('hellfire burns the neighbors of a damaged tile and ends attacks on tiles that burn down', () => {
+    const [left, wall, right, house] = [0, 1, 2, 5].map(tileAtCell)
+    house.health = 1
+    const houseAttack = makeAttack(house.id, 0, undefined, ATTACK_TICKS * 3)
+    const attack = makeAttack(wall.id, 5, 'hellfireFiends')
+    fightOut(attack)
+    expect(wall.health).toBe(wall.def.health - 2)
+    expect(left.health).toBe(left.def.health - 1)
+    expect(right.health).toBe(right.def.health - 1)
+    expect(house.health).toBe(0)
+    expect(state.attacks.some((a) => a.id === houseAttack.id)).toBe(false)
+  })
+
+  it('hellfire does not spread from a tile that held', () => {
+    const left = tileAtCell(0)
+    fightOut(makeAttack(tileAtCell(1).id, 3, 'hellfireFiends'))
+    expect(left.health).toBe(left.def.health)
+  })
+
+  it.each([
+    [5, 4],
+    [3, 5],
+  ])('goblin looters steal gold only from a damaged tile (ATK %i)', (strength, goldLeft) => {
+    state.gold = 5
+    fightOut(makeAttack(tileAtCell(1).id, strength, 'goblinLooters'))
+    expect(state.gold).toBe(goldLeft)
+  })
+
+  it.each([
+    [5, 2],
+    [3, 3],
+  ])('goblin sappers lower the defense of a damaged tile for good (ATK %i)', (strength, defense) => {
+    const wall = tileAtCell(1)
+    fightOut(makeAttack(wall.id, strength, 'goblinSappers'))
+    expect(tileDefense(wall)).toBe(defense)
+  })
+})
+
+describe('tick-timed buildings', () => {
+  const warDogs = () => state.units.filter((u) => u.def.id === 'warDog').length
+
+  it('field hospital heals the most wounded unit that is not fighting', () => {
+    startBattle(withTile('fieldHospital', 15))
+    state.battleEvents = [calm]
+    const [militia, spearmen, knights] = ['militia', 'spearmen', 'knights'].map(unitOf)
+    militia.health = 1
+    spearmen.health = 2
+    knights.health = 1
+    const attack = makeAttack(tileAtCell(1).id, 0, undefined, ATTACK_TICKS * 3)
+    store.assignUnit(knights.id, attack.id)
+    store.resume()
+    while (store.currentEvent()) store.acknowledgeEvent()
+    delete attack.event
+
+    playUntil(4)
+    expect(militia.health).toBe(1)
+    playUntil(5)
+    expect(militia.health).toBe(2)
+    expect(spearmen.health).toBe(2)
+    expect(knights.health).toBe(1)
+  })
+
+  it('trebuchet takes attack off the strongest running fight', () => {
+    startBattle(withTile('trebuchet', 15))
+    state.battleEvents = [calm]
+    const weak = makeAttack(tileAtCell(1).id, 2, undefined, ATTACK_TICKS * 3)
+    const strong = makeAttack(tileAtCell(13).id, 3, undefined, ATTACK_TICKS * 3)
+    store.resume()
+
+    playUntil(5)
+    expect(store.previewAttack(strong)!.reduction).toBe(0)
+    playUntil(6)
+    expect(strong.shelled).toBe(2)
+    expect(weak.shelled).toBeUndefined()
+    expect(store.previewAttack(strong)!.reduction).toBe(2)
+  })
+
+  it('kennels add a war dog every 10 ticks, at most 2 alive', () => {
+    startBattle(withTile('kennels', 15))
+    state.battleEvents = [calm]
+    const kennels = tileAtCell(15)
+    expect(store.nextTrigger(kennels)).toBe(10)
+    playUntil(3)
+    expect(store.nextTrigger(kennels)).toBe(7)
+
+    playUntil(9)
+    expect(warDogs()).toBe(0)
+    playUntil(10)
+    expect(warDogs()).toBe(1)
+    playUntil(30)
+    expect(warDogs()).toBe(2)
+  })
+
+  it('a destroyed building stops working', () => {
+    startBattle(withTile('kennels', 15))
+    state.battleEvents = [calm]
+    tileAtCell(15).health = 0
+    playUntil(10)
+    expect(warDogs()).toBe(0)
+  })
+
+  it('signal beacons shorten fights on adjacent tiles', () => {
+    startBattle(() => {
+      store.placeTile(13, 'keep')
+      state.palette.signalBeacon = 4
+      for (const cell of [0, 1, 2, 3]) store.placeTile(cell, 'signalBeacon')
+    })
+    expect(store.fightDuration(tileAtCell(13))).toBe(ATTACK_TICKS)
+
+    for (let i = 0; i < 500 && state.attacks.length === 0; i++) playTick()
+    const attack = state.attacks[0]
+    expect(attack.duration).toBe(3)
+    store.tileById(attack.tileId)!.health = 100
+    store.resume()
+
+    const running = () => state.attacks.some((a) => a.id === attack.id)
+    playTick()
+    playTick()
+    expect(running()).toBe(true)
+    playTick()
+    expect(running()).toBe(false)
   })
 })

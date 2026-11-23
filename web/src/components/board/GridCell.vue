@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { isCaravan } from '@/game/caravan'
+import { RAIDERS_NAME } from '@/game/enemies'
 import { tileDefense } from '@/game/entities'
 import {
   attackOnTile,
   cityReduction,
+  enemyBonus,
   escapeDamage,
   exposedSidesOf,
   remainingPreview,
@@ -75,6 +77,7 @@ const title = computed(
       <span class="defense">
         DEF {{ tileDefense(tile) }}
         <em v-if="tile.bonusDefense > 0">(+{{ tile.bonusDefense }})</em>
+        <em v-else-if="tile.bonusDefense < 0" class="lowered">({{ tile.bonusDefense }})</em>
         <span v-if="tile.escaping" class="escaping" :class="{ blocked: escapeDamage(tile) > 0 }">
           {{ escapeDamage(tile) > 0 ? 'escape fails' : 'escaping' }}
         </span>
@@ -87,17 +90,23 @@ const title = computed(
       >
         <span :style="{ width: `${fightProgress}%` }" />
       </span>
-      <span
-        v-if="attack"
-        class="attack-badge"
-        :class="{ merged: attack.merged > 0, incoming: attack.status === 'incoming' }"
-      >
-        <template v-if="attack.status === 'incoming'">! </template>
-        ATK {{ attack.strength }}
-        <template v-if="attack.merged > 0"> x{{ attack.merged + 1 }}</template>
-        <template v-if="attack.deep"> ½</template>
+      <span v-if="attack" class="attack-info">
+        <span
+          class="attack-badge"
+          :class="[
+            attack.enemy?.faction,
+            { merged: attack.merged > 0, incoming: attack.status === 'incoming' },
+          ]"
+          :title="attack.enemy ? `${attack.enemy.name}. ${attack.enemy.description}` : RAIDERS_NAME"
+        >
+          <template v-if="attack.status === 'incoming'">! </template>
+          ATK {{ attack.strength + enemyBonus(attack) }}
+          <template v-if="attack.merged > 0"> x{{ attack.merged + 1 }}</template>
+          <template v-if="attack.deep"> ½</template>
+          <span v-if="attack.enemy && !dense" class="enemy-name">{{ attack.enemy.name }}</span>
+        </span>
+        <span v-if="reduction > 0" class="reduction">-{{ reduction }} tower</span>
       </span>
-      <span v-if="attack && reduction > 0" class="reduction">-{{ reduction }} tower</span>
       <CaravanBadge v-if="isCaravan(tile)" class="hoard-badge" :tile="tile" />
       <span
         v-if="defenders.length"
@@ -168,6 +177,10 @@ const title = computed(
   .defense {
     font-size: 12px;
     color: $color-muted;
+
+    .lowered {
+      color: $color-attack;
+    }
   }
 
   .escaping {
@@ -179,15 +192,23 @@ const title = computed(
       color: $color-attack;
     }
   }
-  .attack-badge {
+  .attack-info {
     position: absolute;
     top: 6px;
     right: 6px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+  }
+
+  .attack-badge {
     padding: 2px 6px;
     border-radius: 4px;
     background: $color-attack;
     font-size: 12px;
     font-weight: 700;
+    text-align: right;
 
     &.merged {
       background: $color-danger;
@@ -197,6 +218,24 @@ const title = computed(
     &.incoming {
       animation: incoming-pulse 1s ease-in-out infinite alternate;
     }
+
+    &.undead {
+      border-left: 3px solid $color-undead;
+    }
+
+    &.demons {
+      border-left: 3px solid $color-demons;
+    }
+
+    &.orcs {
+      border-left: 3px solid $color-orcs;
+    }
+  }
+
+  .enemy-name {
+    display: block;
+    font-size: 10px;
+    font-weight: 600;
   }
 
   .fight-bar {
@@ -237,9 +276,6 @@ const title = computed(
   }
 
   .reduction {
-    position: absolute;
-    top: 30px;
-    right: 6px;
     font-size: 10px;
     color: $color-accent;
   }
@@ -270,9 +306,13 @@ const title = computed(
     font-size: 11px;
   }
 
-  .attack-badge {
+  .attack-info {
     top: 4px;
     right: 4px;
+    gap: 2px;
+  }
+
+  .attack-badge {
     padding: 1px 4px;
     font-size: 11px;
   }
@@ -283,11 +323,6 @@ const title = computed(
     left: 4px;
     padding: 1px 4px;
     font-size: 10px;
-  }
-
-  .reduction {
-    top: 24px;
-    right: 4px;
   }
 
   .hoard-badge {
@@ -317,20 +352,21 @@ const title = computed(
       display: none;
     }
 
+    .attack-info {
+      top: 2px;
+      right: 2px;
+    }
+
     .attack-badge,
     .defenders-badge,
     .prebuilt-badge {
-      top: 2px;
       padding: 0 3px;
       font-size: 9px;
     }
 
-    .attack-badge {
-      right: 2px;
-    }
-
     .defenders-badge,
     .prebuilt-badge {
+      top: 2px;
       left: 2px;
     }
 

@@ -53,7 +53,7 @@ Decisions made (first prototype - single city):
 - default garrison: choose 3 of 5 (Militia, Spearmen, Knights, Archers, Veterans)
     - plus Sellswords as a free extra pick (see unit passives), they dont count toward the pool size for picks
     - each unit has strength, health, endurance and maybe a passive
-- combat order: passives reduce attack -> tile defense -> garrison strength -> tile health
+- combat order: enemy passives raise attack -> passives reduce attack -> tile defense -> garrison strength -> tile health
     - multiple garrisons on one attack split the absorbed damage by strength ratio (rounded to whole numbers)
 - attacks per day: 1.5x (2 + day/2 (rounded down), never more than the grid width (4x4 = 4, 5x5 = 5, 6x6 = 6))
     - after day 10 every day adds +1 to the part in brackets on top of the grid cap (day 11 +1, day 12 +2, ...)
@@ -83,13 +83,14 @@ Ticks:
     2. units at 0 health die, fights that are over (or whose tile fell) end and free their defenders
     3. the city fall check
     4. idle units regain endurance (every 3 ticks)
-    5. the last tick of the day ends the day, any other tick can spawn attacks
+    5. timed tiles trigger (Field Hospital, Trebuchet, Kennels)
+    6. the last tick of the day ends the day, any other tick can spawn attacks
 - new attack:
     - arrives as incoming and pauses the game, the Defend modal opens for it
     - defenders can be sent and moved freely while it is incoming
     - resuming starts every incoming fight with the defenders it has
 - fight:
-    - lasts 4 ticks
+    - lasts 4 ticks (3 next to a Signal Beacon)
     - every tick computes the whole fight with the current defenders (same combat order as above) and deals that tick's share
         - shares are spread evenly, they add up exactly to the whole fight when the defenders don't change
         - each unit's share comes off endurance first, then health
@@ -105,7 +106,7 @@ Ticks:
 
 Attack direction:
 
-- every city has 1 enemy side, shown while building the city
+- every city has 1 enemy side, shown while building the city (together with the invading faction, see Enemies)
     - for now always north (random north / east / south / west is supported, switched off for now)
     - stays the same for the whole city
 - lane = column (north/south) or row (east/west)
@@ -164,6 +165,34 @@ Battle events:
     - Camp Fever - every unit starts with -1 HP (never below 1)
     - Earthquake - 2 random tiles start with -2 HP (never below 1)
 
+Enemies:
+
+- every city rolls 1 invading faction when its setup starts: Undead, Demons or Orcs
+    - only the faction name is shown (attack banner), its types and passives are learned when they attack
+- each new attack has a chance to be a typed enemy of that faction, the rest are plain Raiders (no passive)
+    - 20% in city 1, +5% per city (65% in city 10)
+    - rolled when the attack spawns, so it shows before the defenders are chosen
+    - merged attacks keep the type of the running attack
+- each type has one passive, like garrison units
+- after-fight passives (Hellfire, Plunder, Undermine) only trigger if the tile took damage in the fight
+- Undead:
+    - Skeletons - Hollow Bones: unit attack reduction (Archers, Crossbowmen, Longbowmen) does nothing, tower reduction still works
+    - Ghouls - Ravenous: each point of attack defenders absorb costs them 2 endurance/health (endurance first, then health)
+    - Wraiths - Incorporeal: tile defense ignored
+    - Necromancer - Raise Dead: +1 attack for each unit that died in this city
+- Demons:
+    - Imps - Torment: defenders regain no endurance when the fight ends (Veterans, Wardens and Barracks included)
+    - Hellhounds - Pack Hunters: +3 attack when the tile is exposed from more than one side
+    - Hellfire Fiends - Hellfire: when the fight ends, every adjacent standing tile takes 1 damage
+        - splash damage counts as damage for a tile's own fight (blocks a caravan escape)
+        - attacks on tiles that burn down end at once, incoming ones included
+    - Pit Fiend - Dread: each defender -1 strength (never below 0)
+- Orcs:
+    - Goblin Looters - Plunder: steal 1 gold when the fight ends (never below 0)
+    - Goblin Sappers - Undermine: the tile loses 1 defense for good when the fight ends (never below 0)
+    - Trolls - Overpower: +1 attack for each defender on the attack
+    - Orc Warchief - War Drums: +1 attack to every other attack in the city while its attack lasts, Raiders included
+
 Campaign (10 cities):
 
 - each city is played until it falls, then you march to the next one
@@ -180,7 +209,7 @@ Campaign (10 cities):
 - difficulty scaling:
     - every city adds +0.5 attack strength (city 1 +0, city 10 +4.5)
     - from city 3 on some tiles are prebuilt (often damaged), they cant be removed and take grid space
-- unlockable tiles: Bastion, Infirmary, Stockade, Ballista Tower, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary
+- unlockable tiles: Bastion, Infirmary, Stockade, Ballista Tower, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary, Field Hospital, Trebuchet, Kennels, Signal Beacon
     - a tile can have more than one passive
     - Chapel (0 def, 4 HP): while standing, events are 80% good instead of 70%
     - Last Bastion (4 def, 8 HP): cant be attacked while another standing tile shares its lane
@@ -193,7 +222,17 @@ Campaign (10 cities):
     - Militia Center (2 def, 4 HP): at the start of the defense adds 1 Militia to the garrison for each standing House
         - recruits dont count against the garrison picks
     - Infirmary (1 def, 4 HP): while standing all garrison heals 1 HP at the end of each day
-    - unique tiles (Infirmary, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary) can only be unlocked once, max 1 in the palette
+    - timed tiles run on the city clock (ticks since day 1 started) and only while standing
+        - the tile info shows how many ticks are left until the next trigger
+    - Field Hospital (0 def, 3 HP): every 5 ticks the most wounded unit that isnt fighting heals 1 HP
+    - Trebuchet (1 def, 4 HP): every 6 ticks it fires at the running fight with the highest attack, -2 attack for the rest of that fight
+        - counts as a tile reduction, so it still works against Skeletons
+    - Kennels (1 def, 3 HP): every 10 ticks a War Dog (2 str, 1 HP, 1 end, no passive) joins the garrison, at most 2 alive
+        - War Dogs only come from the Kennels, never from picks, hires or recruits
+        - dead dogs count as fallen units (Necromancer, Warlord)
+    - Signal Beacon (0 def, 3 HP): fights on adjacent tiles last 3 ticks instead of 4, more beacons dont stack
+        - set when the attack spawns
+    - unique tiles (Infirmary, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary, Field Hospital, Trebuchet, Kennels) can only be unlocked once, max 1 in the palette
         - once unlocked (or picked earlier in the same city) they stop being offered
 - unlockable units: Crossbowmen, Paladins, Longbowmen, Wardens, Captain, Barbarian Berserkers, Skirmishers, Warlord, Standard Bearer
 - unit passives:

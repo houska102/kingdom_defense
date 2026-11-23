@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RAIDERS_NAME, describeEnemyPassive } from '@/game/enemies'
 import { describeEffect } from '@/game/events'
 import {
+  enemyBonus,
   isRushed,
   isUnitLocked,
   previewAttack,
@@ -19,6 +21,7 @@ const tile = computed(() => tileById(props.attack.tileId))
 const preview = computed(() => previewAttack(props.attack))
 const remaining = computed(() => remainingPreview(props.attack))
 const units = computed(() => unitsOnAttack(props.attack.id))
+const bonus = computed(() => enemyBonus(props.attack))
 const fighting = computed(() => props.attack.status === 'fighting')
 const ticksLeft = computed(() => props.attack.duration - props.attack.elapsed)
 const destroys = computed(
@@ -42,8 +45,13 @@ function unitDamage(unitId: string) {
     <span class="title">
       {{ tile?.def.name }}
       <span class="strength">ATK {{ attack.strength }}</span>
+      <span v-if="bonus > 0" class="strength">+{{ bonus }} from enemy passives</span>
       <span v-if="attack.merged > 0" class="merged">{{ attack.merged + 1 }} attacks merged</span>
       <span v-if="attack.deep" class="deep">half strength (behind front line)</span>
+    </span>
+    <span class="enemy" :class="attack.enemy?.faction">
+      {{ attack.enemy?.name ?? RAIDERS_NAME }}
+      <template v-if="attack.enemy">: {{ describeEnemyPassive(attack.enemy.passive) }}</template>
     </span>
     <span v-if="fighting" class="status">
       <span class="progress">
@@ -148,6 +156,24 @@ function unitDamage(unitId: string) {
       height: 100%;
       background: $color-attack;
       transition: width 0.25s linear;
+    }
+  }
+
+  .enemy {
+    font-size: 12px;
+    font-weight: 600;
+    color: $color-muted;
+
+    &.undead {
+      color: $color-undead;
+    }
+
+    &.demons {
+      color: $color-demons;
+    }
+
+    &.orcs {
+      color: $color-orcs;
     }
   }
 

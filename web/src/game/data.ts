@@ -204,6 +204,42 @@ export const UNLOCKABLE_TILES: TileDef[] = [
     passives: [{ kind: 'draftBonus', amount: 1 }],
     description: 'While standing, you choose from 4 cards instead of 3.',
   },
+  {
+    id: 'fieldHospital',
+    name: 'Field Hospital',
+    defense: 0,
+    health: 3,
+    unique: true,
+    passives: [{ kind: 'fieldHeal', amount: 1, every: 5 }],
+    description: 'While standing, every 5 ticks the most wounded unit not fighting heals 1 health.',
+  },
+  {
+    id: 'trebuchet',
+    name: 'Trebuchet',
+    defense: 1,
+    health: 4,
+    unique: true,
+    passives: [{ kind: 'bombard', amount: 2, every: 6 }],
+    description:
+      'While standing, every 6 ticks it fires at the strongest running fight, -2 attack for the rest of it.',
+  },
+  {
+    id: 'kennels',
+    name: 'Kennels',
+    defense: 1,
+    health: 3,
+    unique: true,
+    passives: [{ kind: 'summonUnit', unitDefId: 'warDog', every: 10, max: 2 }],
+    description: 'While standing, every 10 ticks a War Dog joins the garrison, at most 2 alive.',
+  },
+  {
+    id: 'signalBeacon',
+    name: 'Signal Beacon',
+    defense: 0,
+    health: 3,
+    passives: [{ kind: 'adjacentFightTicks', ticks: 3 }],
+    description: 'Fights on adjacent tiles last 3 ticks instead of 4.',
+  },
 ]
 
 export const UNLOCKABLE_UNITS: UnitDef[] = [
@@ -297,6 +333,18 @@ export const ALL_TILE_DEFS: Record<string, TileDef> = {
 export const ALL_UNIT_DEFS: Record<string, UnitDef> = {
   ...UNIT_DEFS,
   ...Object.fromEntries(UNLOCKABLE_UNITS.map((u) => [u.id, u])),
+}
+
+/** Units only added by `summonUnit` tiles, kept out of picks, hires and recruits. */
+export const SUMMON_DEFS: Record<string, UnitDef> = {
+  warDog: {
+    id: 'warDog',
+    name: 'War Dog',
+    strength: 2,
+    health: 1,
+    endurance: 1,
+    description: 'Bred in the Kennels. Cheap fodder.',
+  },
 }
 
 /** One entry per city in campaign order. Prebuilt tiles are leftovers from earlier fighting. */
