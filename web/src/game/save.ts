@@ -3,7 +3,7 @@ import type { GameState } from './types'
 
 const SAVE_KEY = 'kingdom_defense.save'
 /** Bump whenever the saved shape changes and add a migration from the previous version. */
-export const SAVE_VERSION = 10
+export const SAVE_VERSION = 13
 /** Longest a change waits before it is saved. */
 export const SAVE_DELAY_MS = 1500
 
@@ -18,6 +18,16 @@ const MIGRATIONS: Record<number, (state: unknown) => unknown> = {
   8: (state) => saveState(state as GameState),
   // Version 10 added the attack charge and notices.
   9: (state) => ({ ...(state as object), attackCharge: 0, notices: [] }),
+  // Version 11 added upgrades and the shop, a fallen city's escaped gold is already in the treasury.
+  10: (state) => {
+    const s = state as { phase?: unknown; gold?: number; escapedGold?: number }
+    const escaped = s.phase === 'cityFallen' ? (s.escapedGold ?? 0) : 0
+    return { ...s, gold: (s.gold ?? 0) + escaped, upgrades: [], shop: [] }
+  },
+  // Version 12 added the shop cart.
+  11: (state) => ({ ...(state as object), cart: [] }),
+  // Version 13 counts mercenary hires per city.
+  12: (state) => ({ ...(state as object), mercenariesHired: 0 }),
 }
 
 /** The game in a parsed save, migrated to the current version, or null if it can't be used. */

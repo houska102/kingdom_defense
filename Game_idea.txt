@@ -61,7 +61,7 @@ Decisions made (first prototype - single city):
 - attack strength grows every day (~3 + day*1.5 with random spread) so destruction can't be stalled forever
 - attacks target living tiles from the enemy side (see attack direction below), at most 1 running attack per tile
     - when every tile is already under attack, the new attack merges onto a running one (marked as stronger)
-- garrison that fought gets 1 endurance back when its fight ends (+ Veterans / Wardens / Barracks bonuses)
+- garrison that fought gets no endurance back when its fight ends (only Veterans / Wardens / Barracks bonuses)
 - garrison that isn't fighting regains 1 endurance every 5 ticks
 - garrison at 0 health dies at once, tile at 0 health is destroyed and its fight ends
 - city falls when the Keep is destroyed or no tiles are left (checked every tick)
@@ -169,12 +169,16 @@ Enemies:
 
 - every city rolls 1 invading faction when its setup starts: Undead, Demons or Orcs
     - only the faction name is shown (attack banner), its types and passives are learned when they attack
-- each new attack has a chance to be a typed enemy of that faction, the rest are plain Raiders (no passive)
+- each new attack has a chance to be a typed enemy of that faction, the rest are the faction's basic unit
     - 20% in city 1, +5% per city (65% in city 10)
     - rolled when the attack spawns, so it shows before the defenders are chosen
     - merged attacks keep the type of the running attack
 - each type has one passive, like garrison units
 - after-fight passives (Hellfire, Plunder, Undermine) only trigger if the tile took damage in the fight
+- basic units (minor passive):
+    - Undead: Zombies - Shambling: the fight lasts 1 tick longer (set when the attack spawns, stacks with Signal Beacon)
+    - Demons: Cultists - Dark Prayers: events on their attack are 5% more likely to be bad
+    - Orcs: Orc Grunts - Savage: +1 attack while no defender is on the attack
 - Undead:
     - Skeletons - Hollow Bones: unit attack reduction (Archers, Crossbowmen, Longbowmen) does nothing, tower reduction still works
     - Ghouls - Ravenous: each point of attack defenders absorb costs them 2 endurance/health (endurance first, then health)
@@ -191,7 +195,7 @@ Enemies:
     - Goblin Looters - Plunder: steal 1 gold when the fight ends (never below 0)
     - Goblin Sappers - Undermine: the tile loses 1 defense for good when the fight ends (never below 0)
     - Trolls - Overpower: +1 attack for each defender on the attack
-    - Orc Warchief - War Drums: +1 attack to every other attack in the city while its attack is incoming or fighting, Raiders included
+    - Orc Warchief - War Drums: +1 attack to every other attack in the city while its attack is incoming or fighting, basic units included
 
 Campaign (10 cities):
 
@@ -200,10 +204,14 @@ Campaign (10 cities):
 - cities: Ashford, Brightwater, Coldharbour, Dunmere, Eastmarch, Fallowmoor, Greyhaven, Highcrag, Ironvale, Kingsreach
 - unlocks picked in a city apply to every later city
     - tile unlock: +1 copy of that tile in the palette, stacks if picked again
-    - unit unlock: unit is added to the garrison pool, never offered twice
+    - unit unlock (Train card): +1 copy of that unit in the garrison pool, stacks if picked again
+        - each copy can be picked once, so 2 copies let you pick it twice
+        - unique units (Captain, Warlord, Standard Bearer) can only be trained once, then stop being offered
     - recruit cards can also draw unlocked units
+        - unique units already in the garrison are never offered by recruit cards
 - garrison picks = 60% of the garrison pool (rounded down), never lower than 3
     - pool 5 -> 3 picks, 7 -> 4, 9 -> 5
+    - garrison selection shows 1 card per unit type with + / - buttons for how many copies to pick
 - gold also carries over (see Gold below), nothing else does, garrison and tiles are fresh every city
 - the last city offers no next city cards
 - difficulty scaling:
@@ -218,6 +226,7 @@ Campaign (10 cities):
     - Mercenary Camp (1 def, 4 HP): two passives
         - gold income: +1 gold at the end of each day
         - mercenary hire: spend 3 gold any time during the battle to hire a random unit (locked ones included)
+            - every hire raises the price by 1 for the rest of that city (3, 4, 5, ...), resets in the next city
     - Granary (2 def, 5 HP): if it survives the day, the card pick shows 4 options instead of 3
     - Militia Center (2 def, 4 HP): at the start of the defense adds 1 Militia to the garrison for each standing House
         - recruits dont count against the garrison picks
@@ -225,6 +234,7 @@ Campaign (10 cities):
     - timed tiles run on the city clock (ticks since day 1 started) and only while standing
         - the tile info shows how many ticks are left until the next trigger
     - Field Hospital (0 def, 3 HP): every 5 ticks the most wounded unit that isnt fighting heals 1 HP
+        - units in a fight never heal from it, including units whose fight ends on that same tick
     - Trebuchet (1 def, 4 HP): every 6 ticks it fires at the running fight with the highest attack, -2 attack for the rest of that fight
         - counts as a tile reduction, so it still works against Skeletons
     - Kennels (1 def, 3 HP): every 10 ticks a War Dog (2 str, 1 HP, 1 end, no passive) joins the garrison, at most 2 alive
@@ -256,6 +266,32 @@ Campaign (10 cities):
 - Gold:
     - campaign-wide treasury, starts at 0 and carries over between cities
     - earned from tile passives (Mercenary Camp, Refugee Caravan) and the Tribute card
-    - spent on mercenaries for now, meant as a general currency for future uses (shops, upgrades, ...)
+    - spent on mercenaries and building upgrades
+    - gold the caravan escaped with joins the treasury when the city falls, so it can be spent in the shop
+- Building upgrades:
+    - after each city falls (not the last) a shop offers 6 random upgrades, bought with gold, as many as you can afford
+    - only upgrades for buildings you own are offered (default buildings + unlocked tiles, unlocks from the fallen city included)
+    - each upgrade can be bought once, they stack and last for the rest of the campaign, starting with the next city
+    - price = base cost + 2 every 3rd city (cities 1-3 base, 4-6 +2, 7-9 +4)
+    - an upgrade changes its building and can also change units (e.g. Militia Barracks)
+    - Keep: Citadel (4) +2 def, +4 HP / Royal Guard (5) Knights and Paladins +1 str, +1 HP / Royal Treasury (4) +1 gold per day while standing
+    - Wall: Murder Holes (5) attacks on adjacent tiles 1 weaker / Stone Ramparts (3) +3 HP
+    - House: Stone Houses (3) +1 def, +2 HP / Conscription (5) +1 garrison pick / Tithes (4) +1 gold per day for every 2 standing Houses
+    - Watchtower: Arrow Slits (4) adjacent reduction 2 / Archery Range (5) Archers, Longbowmen, Crossbowmen +1 attack reduction
+    - Barracks: Drill Yard (4) +2 endurance after fights / Phalanx Drill (5) Spear Wall +2 / Recruitment Office (10) recruit cards add 2 units while standing
+    - Refugee Caravan: Merchant Wagons (4) 2 gold per day / Armored Wagons (3) +2 def, +3 HP
+    - Bastion: Iron Bastion (4) +2 def
+    - Infirmary: Hospital Wing (5) heals 2 per day / Apothecary (5) every unit +1 HP (summons included)
+    - Stockade: Palisade Spikes (3) +1 def, +3 HP
+    - Ballista Tower: Heavy Ballista (5) adjacent reduction 3
+    - Militia Center: Militia Barracks (6) 2 Militia per House, Militia +1 str / Drill Sergeants (4) Militia +1 HP, +1 end
+    - Chapel: Cathedral (4) events +25% good / Consecrated Ground (4) in Undead cities attacks on adjacent tiles 2 weaker (Zombies included, works against Skeletons)
+    - Last Bastion: Unbreakable (4) +2 def, +4 HP / Final Rally (5) the first time it can be attacked, all garrison regains full endurance (once per city)
+    - Mercenary Camp: Hiring Hall (5) 2 gold per day, hires start at 2 / Loyal Blades (6) no upkeep at the end of the day while standing
+    - Granary: Storehouse (5) +2 cards / Stockpiles (4) if it survives the day, all garrison regains 1 endurance
+    - Field Hospital: Surgeons (4) heals every 3 ticks
+    - Trebuchet: Counterweights (5) every 4 ticks, -3 attack
+    - Kennels: Wolfhounds (4) up to 4 War Dogs, War Dogs +1 str / Handlers (3) War Dogs +1 HP, +1 end
+    - Signal Beacon: Warning Fires (4) adjacent fights last 2 ticks
 - end of campaign: days survived per city, total days and permanent points
     - permanent points = total days, not spendable yet

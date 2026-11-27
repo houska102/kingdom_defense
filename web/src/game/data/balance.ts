@@ -22,6 +22,8 @@ export const DAY_TICKS = 20
 export const ATTACK_TICKS = 4
 /** Idle units regain 1 endurance every this many ticks. */
 export const ENDURANCE_REGEN_TICKS = 5
+/** Endurance every defender regains when its fight ends, before passives. */
+export const FIGHT_ENDURANCE_REGEN = 0
 
 // Attacks
 
@@ -34,8 +36,10 @@ export const ESCALATION_DAY = 10
 export const ATTACKS_PER_DAY_FACTOR = 1.5
 /** Every spawn tick adds a roll to the attack charge, an attack hits each time it reaches this. */
 export const ATTACK_CHARGE_THRESHOLD = 1000
-/** Width of the charge roll, centred on the day's average charge per tick. */
+/** Width of the charge roll on day 1, centred on the day's average charge per tick. */
 export const ATTACK_ROLL_SPREAD = 100
+/** The charge roll gets this much wider every day. */
+export const ATTACK_ROLL_SPREAD_PER_DAY = 50
 /** Strength of an attack on day 0, growing by `ATTACK_STRENGTH_PER_DAY`, rolled within ±`ATTACK_STRENGTH_SPREAD`. */
 export const BASE_ATTACK_STRENGTH = 3
 export const ATTACK_STRENGTH_PER_DAY = 1.5
@@ -67,3 +71,13 @@ export const FORTIFY_AMOUNT = 1
 export const REST_HEAL = 1
 export const TRIBUTE_MIN = 1
 export const TRIBUTE_MAX = 3
+
+// Shop
+
+/** Upgrades offered in the shop after a city falls. */
+export const SHOP_SIZE = 6
+/** Most upgrades that can be bought in one shop. */
+export const SHOP_PICKS = 3
+/** Upgrade prices rise by this much every `SHOP_PRICE_CITIES` cities. */
+export const SHOP_PRICE_STEP = 2
+export const SHOP_PRICE_CITIES = 3

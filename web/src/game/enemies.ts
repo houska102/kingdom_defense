@@ -3,22 +3,27 @@ import { ENEMY_DEFS, TYPED_ENEMY_BASE_CHANCE, TYPED_ENEMY_CHANCE_PER_CITY } from
 import type { Rng } from './rng'
 import type { Attack, EnemyDef, EnemyFaction, EnemyPassive, Unit } from './types'
 
-export const enemiesOf = (faction: EnemyFaction) => ENEMY_DEFS.filter((e) => e.faction === faction)
+/** Typed enemies of `faction`, its basic unit excluded. */
+export const enemiesOf = (faction: EnemyFaction) =>
+  ENEMY_DEFS.filter((e) => e.faction === faction && !e.basic)
+
+export const basicEnemyOf = (faction: EnemyFaction) =>
+  ENEMY_DEFS.find((e) => e.faction === faction && e.basic)!
 
 /** Share of attacks that are typed enemies in the city at `cityIndex`. */
 export function typedEnemyChance(cityIndex: number): number {
   return Math.min(1, TYPED_ENEMY_BASE_CHANCE + TYPED_ENEMY_CHANCE_PER_CITY * cityIndex)
 }
 
-/** A random typed enemy of `faction`, or undefined for plain Raiders. */
-export function rollEnemy(
-  faction: EnemyFaction,
-  cityIndex: number,
-  rng: Rng,
-): EnemyDef | undefined {
-  if (rng.next() >= typedEnemyChance(cityIndex)) return undefined
+/** A random typed enemy of `faction`, otherwise its basic unit. */
+export function rollEnemy(faction: EnemyFaction, cityIndex: number, rng: Rng): EnemyDef {
+  if (rng.next() >= typedEnemyChance(cityIndex)) return basicEnemyOf(faction)
   return rng.pick(enemiesOf(faction))
 }
+
+/** Extra ticks the enemy adds to its fight. */
+export const enemyFightTicks = (enemy: EnemyDef | undefined) =>
+  enemy?.passive.kind === 'shambling' ? enemy.passive.ticks : 0
 
 /** The attack's enemy passive if it is of `kind`. */
 export function enemyPassive<K extends EnemyPassive['kind']>(
@@ -51,6 +56,8 @@ export function enemyAttackBonus(attack: Attack, units: Unit[], ctx: StrengthCon
       return drums + (ctx.exposedSides > 1 ? passive.amount : 0)
     case 'overpower':
       return drums + passive.amount * units.length
+    case 'savage':
+      return drums + (units.length === 0 ? passive.amount : 0)
     default:
       return drums
   }
@@ -83,5 +90,11 @@ export function describeEnemyPassive(passive: EnemyPassive): string {
       return `+${passive.amount} attack per defender`
     case 'warDrums':
       return `+${passive.amount} attack to every other attack`
+    case 'shambling':
+      return `Fight lasts ${passive.ticks} tick longer`
+    case 'darkPrayers':
+      return `Events ${passive.amount * 100}% more likely bad`
+    case 'savage':
+      return `+${passive.amount} attack if undefended`
   }
 }

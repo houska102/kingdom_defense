@@ -43,13 +43,17 @@ const makeState = (): GameState => {
     fallReason: null,
     fallenUnits: 0,
     escapedGold: 0,
+    mercenariesHired: 0,
     attackCharge: 0,
     notices: [],
+    shop: [],
+    cart: [],
     cityIndex: 0,
     cityResults: [],
     tileUnlocks: {},
     unitUnlocks: [],
     gold: 0,
+    upgrades: [],
   }
   state.tiles.push(createTile(state, TILE_DEFS.wall, 0))
   state.units.push(createUnit(state, UNIT_DEFS.militia))
@@ -63,22 +67,45 @@ describe('rollDraft', () => {
     expect(new Set(draft.map((c) => c.effect.kind)).size).toBe(3)
   })
 
-  it('never offers units that are already unlocked', () => {
+  it('recruit cards add extra units with a recruit bonus', () => {
     const state = makeState()
-    state.unitUnlocks = UNLOCKABLE_UNITS.slice(1).map((u) => u.id)
-    for (let seed = 0; seed < 50; seed++) {
-      for (const card of rollDraft(state, createRng(seed))) {
-        if (card.effect.kind === 'unlockUnit') {
-          expect(card.effect.unit.id).toBe(UNLOCKABLE_UNITS[0].id)
-        }
+    const recruit = (draft: Card[]) => draft.find((c) => c.effect.kind === 'recruitUnit')!
+    const card = recruit(rollDraft(state, createRng(5), 10, 1))
+    expect(card.effect).toMatchObject({ count: 2 })
+    expect(card.name).toContain('2x')
+    const unitsBefore = state.units.length
+    expect(applyCard(state, card)).toBe(true)
+    expect(state.units).toHaveLength(unitsBefore + 2)
+  })
+
+  it('offers unlocked units again, but unique ones only once', () => {
+    const uniqueIds = UNLOCKABLE_UNITS.filter((u) => u.unique).map((u) => u.id)
+    expect(uniqueIds).toEqual(['captain', 'warlord', 'standardBearer'])
+
+    const state = makeState()
+    state.unitUnlocks = UNLOCKABLE_UNITS.map((u) => u.id)
+    const offered = new Set<string>()
+    for (let seed = 0; seed < 100; seed++) {
+      for (const card of rollDraft(state, createRng(seed), 10)) {
+        if (card.effect.kind === 'unlockUnit') offered.add(card.effect.unit.id)
       }
     }
-    state.unitUnlocks = UNLOCKABLE_UNITS.map((u) => u.id)
-    for (let seed = 0; seed < 50; seed++) {
-      expect(rollDraft(state, createRng(seed)).some((c) => c.effect.kind === 'unlockUnit')).toBe(
-        false,
-      )
+    expect(offered.size).toBeGreaterThan(0)
+    for (const id of uniqueIds) expect(offered.has(id)).toBe(false)
+  })
+
+  it('never recruits unique units already in the garrison', () => {
+    const state = makeState()
+    state.unitUnlocks = ['captain', 'warlord']
+    state.units.push(createUnit(state, ALL_UNIT_DEFS.captain))
+    const recruited = new Set<string>()
+    for (let seed = 0; seed < 200; seed++) {
+      for (const card of rollDraft(state, createRng(seed), 10)) {
+        if (card.effect.kind === 'recruitUnit') recruited.add(card.effect.unit.id)
+      }
     }
+    expect(recruited.has('warlord')).toBe(true)
+    expect(recruited.has('captain')).toBe(false)
   })
 
   it('never offers unique tiles that are already unlocked or picked this city', () => {

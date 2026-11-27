@@ -3,6 +3,7 @@ import { splitAbsorbed } from './combat'
 import {
   ATTACK_CHARGE_THRESHOLD,
   ATTACK_ROLL_SPREAD,
+  ATTACK_ROLL_SPREAD_PER_DAY,
   ATTACKS_PER_DAY_FACTOR,
   DAY_TICKS,
 } from './data'
@@ -24,15 +25,22 @@ export function spawnRate(day: number, gridSize: number, extraAttacks = 0): numb
   return (attackCount(day, gridSize) * ATTACKS_PER_DAY_FACTOR + extraAttacks) / DAY_TICKS
 }
 
-/** Lowest and highest charge a spawn tick can roll on `day`. The range moves up, never widens. */
+/** Width of the charge roll on `day`, growing every day. */
+export const attackRollSpread = (day: number) =>
+  ATTACK_ROLL_SPREAD + Math.max(0, day - 1) * ATTACK_ROLL_SPREAD_PER_DAY
+
+/**
+ * Lowest and highest charge a spawn tick can roll on `day`, centred on the day's average.
+ * Narrowed when the low end would drop below 0, so the average stays the same.
+ */
 export function attackChargeRange(
   day: number,
   gridSize: number,
   extraAttacks = 0,
 ): [number, number] {
-  const mean = spawnRate(day, gridSize, extraAttacks) * ATTACK_CHARGE_THRESHOLD
-  const min = Math.max(0, Math.round(mean - ATTACK_ROLL_SPREAD / 2))
-  return [min, min + ATTACK_ROLL_SPREAD]
+  const mean = Math.max(0, spawnRate(day, gridSize, extraAttacks) * ATTACK_CHARGE_THRESHOLD)
+  const half = Math.min(attackRollSpread(day) / 2, mean)
+  return [Math.round(mean - half), Math.round(mean + half)]
 }
 
 /** Charge added to the next attack this tick. */

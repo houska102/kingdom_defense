@@ -1,4 +1,3 @@
-import { ALL_UNIT_DEFS } from './data'
 import { createUnit } from './entities'
 import { logLine, type Game } from './game'
 import {
@@ -8,6 +7,7 @@ import {
   canHireMercenary,
   currentEvent,
   currentNotice,
+  defs,
   isUnitLocked,
   mercenaryCost,
   tileById,
@@ -82,8 +82,9 @@ export function hireMercenary(g: Game) {
   const { state, rng } = g
   const cost = mercenaryCost(g)
   if (!canHireMercenary(g) || cost === undefined) return
-  const def = rng.pick(Object.values(ALL_UNIT_DEFS))
+  const def = rng.pick(Object.values(defs(g).units))
   state.gold -= cost
+  state.mercenariesHired++
   state.units.push(createUnit(state, def))
   logLine(g, `Hired ${def.name} for ${cost} gold.`)
 }

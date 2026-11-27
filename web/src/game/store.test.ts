@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ATTACK_CHARGE_THRESHOLD, ATTACK_TICKS, DAY_TICKS, ENEMY_DEFS, RAIDERS_NAME } from './data'
+import {
+  ATTACK_CHARGE_THRESHOLD,
+  ATTACK_TICKS,
+  DAY_TICKS,
+  ENEMY_DEFS,
+  RAIDERS_NAME,
+  UNIT_DEFS,
+} from './data'
 import { tileDefense } from './entities'
 import * as store from './store'
 import { cityTick } from './ticks'
@@ -288,9 +295,9 @@ describe('enemy passives at the end of a fight', () => {
     const attack = makeAttack(wall.id, 5, 'ghouls')
     store.assignUnit(knights.id, attack.id)
     fightOut(attack)
-    // 2 absorbed costs 4: both endurance, then 2 health, then 1 endurance back after the fight
+    // 2 absorbed costs 4: both endurance, then 2 health
     expect(knights.health).toBe(knights.def.health - (4 - knights.def.endurance))
-    expect(knights.endurance).toBe(1)
+    expect(knights.endurance).toBe(0)
   })
 
   it.each([
@@ -298,6 +305,7 @@ describe('enemy passives at the end of a fight', () => {
     ['imps', 0],
   ])('torment stops defenders regaining endurance (%s)', (enemyId, regained) => {
     const knights = unitOf('knights')
+    knights.def = { ...knights.def, passive: { kind: 'enduranceRegen', amount: 1 } }
     knights.endurance = 0
     const attack = makeAttack(tileAtCell(1).id, 3, enemyId)
     store.assignUnit(knights.id, attack.id)
@@ -370,6 +378,22 @@ describe('tick-timed buildings', () => {
     expect(knights.health).toBe(1)
   })
 
+  it('field hospital skips units whose fight ends on its tick', () => {
+    startBattle(withTile('fieldHospital', 15))
+    state.battleEvents = [calm]
+    const knights = unitOf('knights')
+    knights.health = 1
+    const attack = makeAttack(tileAtCell(1).id, 0, undefined, 5)
+    store.assignUnit(knights.id, attack.id)
+    store.resume()
+    while (store.currentEvent()) store.acknowledgeEvent()
+    delete attack.event
+
+    playUntil(5)
+    expect(state.attacks).toHaveLength(0)
+    expect(knights.health).toBe(1)
+  })
+
   it('trebuchet takes attack off the strongest running fight', () => {
     startBattle(withTile('trebuchet', 15))
     state.battleEvents = [calm]
@@ -429,5 +453,88 @@ describe('tick-timed buildings', () => {
     expect(running()).toBe(true)
     playTick()
     expect(running()).toBe(false)
+  })
+})
+
+describe('shop upgrades in battle', () => {
+  /** `layout` built with `upgrades` already bought. */
+  const upgraded = (upgrades: string[], layout: () => void) => () => {
+    state.upgrades = upgrades
+    layout()
+  }
+
+  /** Plays the rest of the day and ends it with `gold` in the treasury. */
+  function endDayWith(gold: number, beforeLastTick = () => {}) {
+    playUntil(DAY_TICKS - 1)
+    state.gold = gold
+    beforeLastTick()
+    store.tick()
+    expect(state.phase).toBe('draft')
+  }
+
+  it.each([
+    [4, 3],
+    [3, 2],
+  ])('Royal Treasury and Tithes: %i Houses earn %i gold a day', (houses, income) => {
+    startBattle(upgraded(['royalTreasury', 'tithes'], defaultLayout))
+    for (const cell of [3, 4, 5, 6].slice(houses)) tileAtCell(cell).health = 0
+    expect(store.goldIncome()).toBe(income)
+  })
+
+  it.each([
+    [[], 2],
+    [['loyalBlades'], 3],
+  ])('Loyal Blades skips upkeep (%j)', (upgrades, goldAfter) => {
+    startBattle(upgraded(upgrades, withTile('mercenaryCamp', 15)))
+    state.battleEvents = [calm]
+    state.units.push({ id: 'unit-blade', def: UNIT_DEFS.sellswords, health: 5, endurance: 3 })
+    endDayWith(2)
+    expect(state.gold).toBe(goldAfter)
+    expect(state.units.some((u) => u.id === 'unit-blade')).toBe(true)
+  })
+
+  it.each([
+    [[], 1],
+    [['stockpiles'], 2],
+  ])('Stockpiles restore endurance at the end of the day (%j)', (upgrades, endurance) => {
+    startBattle(upgraded(upgrades, withTile('granary', 15)))
+    state.battleEvents = [calm]
+    const spearmen = unitOf('spearmen')
+    endDayWith(0, () => (spearmen.endurance = 0))
+    expect(spearmen.endurance).toBe(endurance)
+  })
+
+  it.each([
+    ['undead', 2],
+    ['orcs', 0],
+  ] as const)(
+    'Consecrated Ground weakens attacks next to the Chapel (%s)',
+    (faction, reduction) => {
+      startBattle(upgraded(['consecratedGround'], withTile('chapel', 9)))
+      state.enemyFaction = faction
+      expect(store.cityReduction(tileAtCell(5))).toBe(reduction)
+    },
+  )
+
+  it('Final Rally restores endurance once the Last Bastion loses its cover', () => {
+    startBattle(
+      upgraded(['finalRally'], () => {
+        store.placeTile(12, 'keep')
+        for (const cell of [0, 1, 2]) store.placeTile(cell, 'wall')
+        state.palette.lastBastion = 1
+        store.placeTile(9, 'lastBastion')
+      }),
+    )
+    state.battleEvents = [calm]
+    const bastion = tileAtCell(9)
+    playTick()
+    expect(bastion.rallied).toBeUndefined()
+
+    for (const unit of state.units) unit.endurance = 0
+    tileAtCell(1).health = 0
+    store.tick()
+    expect(bastion.rallied).toBe(true)
+    expect(store.currentNotice()?.title).toBe('Final Rally')
+    for (const unit of state.units) expect(unit.endurance).toBe(unit.def.endurance)
   })
 })

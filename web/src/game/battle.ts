@@ -1,4 +1,4 @@
-import { spawnAttack } from './attacks'
+import { isLaneAnchored, spawnAttack } from './attacks'
 import { buildingTick } from './buildings'
 import { payUpkeep } from './campaign'
 import { fallCity } from './campaignFlow'
@@ -10,11 +10,20 @@ import {
   DAY_TICKS,
   ENDURANCE_REGEN_TICKS,
   EVENT_CHANCE,
+  FIGHT_ENDURANCE_REGEN,
   RAIDERS_NAME,
 } from './data'
-import { absorbCost, enemyPassive, rollEnemy } from './enemies'
-import { escapes, isAdjacent, maxEndurance, nextId, passiveTotal, tileDefense } from './entities'
-import { goodEventChance, inspiringBonus, rollEvents } from './events'
+import { absorbCost, enemyFightTicks, enemyPassive, rollEnemy } from './enemies'
+import {
+  escapes,
+  hasPassive,
+  isAdjacent,
+  maxEndurance,
+  nextId,
+  passiveTotal,
+  tileDefense,
+} from './entities'
+import { attackGoodChance, goodEventChance, rollEvents } from './events'
 import { logLine, type Game } from './game'
 import { departTile, removeUnits } from './orders'
 import {
@@ -72,10 +81,12 @@ export function tick(g: Game) {
   const { state } = g
   if (!canTick(g)) return
   state.tick++
+  const engaged = new Set(Object.values(state.assignments).flat())
   fightTick(g)
   if (state.phase !== 'battle') return
+  rallyTick(g)
   regenTick(g)
-  buildingTick(g)
+  buildingTick(g, engaged)
   if (state.tick >= DAY_TICKS) endDay(g)
   else spawnTick(g)
 }
@@ -90,7 +101,7 @@ function startFights(g: Game) {
   const defended = incoming.filter((a) => (state.assignments[a.id]?.length ?? 0) > 0)
   const baseChance = goodEventChance(state.tiles) + battleModifier(g, 'goodEventChance')
   const goodChance = (attack: Attack) =>
-    Math.min(1, Math.max(0, baseChance + inspiringBonus(unitsOnAttack(g, attack.id))))
+    attackGoodChance(baseChance, attack, unitsOnAttack(g, attack.id))
   const triggered = rollEvents(defended, rng, EVENT_CHANCE, goodChance)
   for (const t of triggered) {
     const attack = state.attacks.find((a) => a.id === t.attackId)
@@ -152,7 +163,7 @@ function endFight(g: Game, attack: Attack) {
       const unitRegen = unit.def.passive?.kind === 'enduranceRegen' ? unit.def.passive.amount : 0
       unit.endurance = Math.min(
         maxEndurance(unit, state.fallenUnits),
-        unit.endurance + 1 + unitRegen + cityRegen,
+        unit.endurance + FIGHT_ENDURANCE_REGEN + unitRegen + cityRegen,
       )
     }
   }
@@ -235,6 +246,23 @@ function checkCityFall(g: Game) {
 
 // Upkeep of the day
 
+/** A `finalRally` tile that lost its lane cover restores every unit's endurance, once per city. */
+function rallyTick(g: Game) {
+  const { state } = g
+  const standing = state.tiles.filter((t) => t.health > 0)
+  for (const tile of standing) {
+    if (tile.rallied || !hasPassive(tile, 'finalRally')) continue
+    if (isLaneAnchored(tile, standing, state.attackDirection, state.gridSize)) continue
+    tile.rallied = true
+    for (const unit of state.units) unit.endurance = maxEndurance(unit, state.fallenUnits)
+    logLine(g, `${tile.def.name} stands exposed, the garrison rallies to full endurance.`)
+    state.notices.push({
+      title: 'Final Rally',
+      text: `The ${tile.def.name} is exposed. The whole garrison rallies and regains full endurance.`,
+    })
+  }
+}
+
 function regenTick(g: Game) {
   const { state } = g
   if (cityTick(state.day, state.tick) % ENDURANCE_REGEN_TICKS !== 0) return
@@ -276,7 +304,7 @@ function spawnTick(g: Game) {
     const tile = tileById(g, attack.tileId)
     const name = tile?.def.name ?? '?'
     if (isNew) {
-      if (tile) attack.duration = fightDuration(g, tile)
+      if (tile) attack.duration = fightDuration(g, tile) + enemyFightTicks(attack.enemy)
       state.attacks.push(attack)
       state.assignments[attack.id] = []
       const enemy = attack.enemy?.name ?? RAIDERS_NAME
@@ -303,20 +331,32 @@ function endDay(g: Game) {
     state.gold += income
     logLine(g, `The treasury gains ${income} gold (${state.gold} total).`)
   }
-  const goldBeforeUpkeep = state.gold
-  const upkeep = payUpkeep(state.units, state.gold)
-  state.gold = upkeep.gold
-  if (state.gold < goldBeforeUpkeep) {
-    logLine(g, `Paid ${goldBeforeUpkeep - state.gold} gold upkeep (${state.gold} left).`)
+  const freeUpkeep = state.tiles.some((t) => t.health > 0 && hasPassive(t, 'freeUpkeep'))
+  if (!freeUpkeep) {
+    const goldBeforeUpkeep = state.gold
+    const upkeep = payUpkeep(state.units, state.gold)
+    state.gold = upkeep.gold
+    if (state.gold < goldBeforeUpkeep) {
+      logLine(g, `Paid ${goldBeforeUpkeep - state.gold} gold upkeep (${state.gold} left).`)
+    }
+    for (const unit of upkeep.dismissed) logLine(g, `${unit.def.name} left, the pay ran out.`)
+    removeUnits(g, new Set(upkeep.dismissed.map((u) => u.id)))
   }
-  for (const unit of upkeep.dismissed) logLine(g, `${unit.def.name} left, the pay ran out.`)
-  removeUnits(g, new Set(upkeep.dismissed.map((u) => u.id)))
 
   const cityHeal = passiveTotal(state.tiles, 'garrisonHeal')
-  for (const unit of state.units) unit.health = Math.min(unit.def.health, unit.health + cityHeal)
+  const cityRest = passiveTotal(state.tiles, 'garrisonRest')
+  for (const unit of state.units) {
+    unit.health = Math.min(unit.def.health, unit.health + cityHeal)
+    unit.endurance = Math.min(maxEndurance(unit, state.fallenUnits), unit.endurance + cityRest)
+  }
   fillHoards(state.tiles)
 
-  state.draft = rollDraft(state, rng, draftSize(state.tiles) + battleModifier(g, 'draftSize'))
+  state.draft = rollDraft(
+    state,
+    rng,
+    draftSize(state.tiles) + battleModifier(g, 'draftSize'),
+    passiveTotal(state.tiles, 'recruitBonus'),
+  )
   state.pendingCard = null
   state.phase = 'draft'
 }

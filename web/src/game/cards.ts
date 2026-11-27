@@ -15,22 +15,33 @@ import type { Card, GameState, Tile, TileDef, UnitDef } from './types'
 
 export type DraftState = Pick<
   GameState,
-  'nextId' | 'cityIndex' | 'tileUnlocks' | 'unitUnlocks' | 'unlocks'
+  'nextId' | 'cityIndex' | 'tileUnlocks' | 'unitUnlocks' | 'unlocks' | 'upgrades' | 'units'
 >
 
 interface CardTemplate {
   nextCity: boolean
   available?: (state: DraftState) => boolean
-  make: (state: DraftState, rng: Rng) => Card
+  make: (state: DraftState, rng: Rng, recruitBonus: number) => Card
 }
 
-/** Unlockable units not yet unlocked in the campaign or picked in this city. */
-function lockedUnits(state: DraftState): UnitDef[] {
-  const taken = new Set([
-    ...state.unitUnlocks,
-    ...state.unlocks.flatMap((c) => (c.effect.kind === 'unlockUnit' ? [c.effect.unit.id] : [])),
-  ])
-  return UNLOCKABLE_UNITS.filter((u) => !taken.has(u.id))
+/** Whether `unit` is already unlocked in the campaign or picked in this city. */
+function isUnitTrained(state: DraftState, unit: UnitDef): boolean {
+  return (
+    state.unitUnlocks.includes(unit.id) ||
+    state.unlocks.some((c) => c.effect.kind === 'unlockUnit' && c.effect.unit.id === unit.id)
+  )
+}
+
+/** Unlockable units, minus unique ones already unlocked in the campaign or picked in this city. */
+const trainableUnits = (state: DraftState) =>
+  UNLOCKABLE_UNITS.filter((u) => !(u.unique && isUnitTrained(state, u)))
+
+/** Garrison pool, minus unique units already in the garrison. */
+function recruitableUnits(state: DraftState): UnitDef[] {
+  const inGarrison = new Set(state.units.map((u) => u.def.id))
+  return garrisonPool(state.unitUnlocks, state.upgrades).filter(
+    (u) => !(u.unique && inGarrison.has(u.id)),
+  )
 }
 
 /** Unlockable tiles, minus unique ones already unlocked in the campaign or picked in this city. */
@@ -78,14 +89,18 @@ const TEMPLATES: CardTemplate[] = [
   },
   {
     nextCity: false,
-    make: (state, rng) => {
-      const unit = rng.pick(garrisonPool(state.unitUnlocks))
+    make: (state, rng, recruitBonus) => {
+      const unit = rng.pick(recruitableUnits(state))
+      const count = 1 + recruitBonus
       return {
         id: nextId(state, 'card'),
-        name: `Recruit ${unit.name}`,
-        description: `Add ${unit.name} to your garrison.`,
+        name: count > 1 ? `Recruit ${count}x ${unit.name}` : `Recruit ${unit.name}`,
+        description:
+          count > 1
+            ? `Add ${count} ${unit.name} to your garrison.`
+            : `Add ${unit.name} to your garrison.`,
         target: null,
-        effect: { kind: 'recruitUnit', unit },
+        effect: { kind: 'recruitUnit', unit, count },
         nextCity: false,
       }
     },
@@ -121,13 +136,16 @@ const TEMPLATES: CardTemplate[] = [
   },
   {
     nextCity: true,
-    available: (state) => lockedUnits(state).length > 0,
+    available: (state) => trainableUnits(state).length > 0,
     make: (state, rng) => {
-      const unit = rng.pick(lockedUnits(state))
+      const unit = rng.pick(trainableUnits(state))
+      const action = isUnitTrained(state, unit)
+        ? `+1 ${unit.name} in the garrison pool`
+        : `Unlock ${unit.name}`
       return {
         id: nextId(state, 'card'),
         name: `Train ${unit.name}`,
-        description: `Unlock ${unit.name} for every later city. ${unit.description}`,
+        description: `${action} for every later city. ${unit.description}`,
         target: null,
         effect: { kind: 'unlockUnit', unit },
         nextCity: true,
@@ -141,7 +159,13 @@ export function draftSize(tiles: Tile[]): number {
   return DRAFT_SIZE + passiveTotal(tiles, 'draftBonus')
 }
 
-export function rollDraft(state: DraftState, rng: Rng, size = DRAFT_SIZE): Card[] {
+/** `recruitBonus` extra units on recruit cards, from `recruitBonus` passives of standing tiles. */
+export function rollDraft(
+  state: DraftState,
+  rng: Rng,
+  size = DRAFT_SIZE,
+  recruitBonus = 0,
+): Card[] {
   const lastCity = isLastCity(state.cityIndex)
   const templates = TEMPLATES.filter(
     (t) => !(t.nextCity && lastCity) && (t.available?.(state) ?? true),
@@ -149,7 +173,7 @@ export function rollDraft(state: DraftState, rng: Rng, size = DRAFT_SIZE): Card[
   return rng
     .shuffle(templates)
     .slice(0, size)
-    .map((template) => template.make(state, rng))
+    .map((template) => template.make(state, rng, recruitBonus))
 }
 
 /** Applies a card to the state. Returns false if the target is missing or invalid. */
@@ -175,7 +199,7 @@ export function applyCard(state: GameState, card: Card, targetId?: string): bool
       return true
     }
     case 'recruitUnit':
-      state.units.push(createUnit(state, effect.unit))
+      for (let i = 0; i < (effect.count ?? 1); i++) state.units.push(createUnit(state, effect.unit))
       return true
     case 'gainGold':
       state.gold += effect.amount

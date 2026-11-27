@@ -94,6 +94,46 @@ describe('save', () => {
     expect(parseSave(v9)).toEqual({ state, seed: 3 })
   })
 
+  it('migrates version 10 saves without upgrades, crediting a fallen city its escaped gold', () => {
+    const state = battleState()
+    const v10State: Record<string, unknown> = {
+      ...saveState(state),
+      phase: 'cityFallen',
+      gold: 3,
+      escapedGold: 2,
+    }
+    delete v10State.upgrades
+    delete v10State.shop
+    const migrated = parseSave(
+      JSON.parse(JSON.stringify({ version: 10, seed: 3, state: v10State })),
+    )
+    expect(migrated?.state).toMatchObject({ gold: 5, upgrades: [], shop: [] })
+  })
+
+  it('migrates version 11 saves without the shop cart', () => {
+    const state = battleState()
+    const v11State: Record<string, unknown> = { ...saveState(state) }
+    delete v11State.cart
+    const v11 = JSON.parse(JSON.stringify({ version: 11, seed: 3, state: v11State }))
+    expect(parseSave(v11)).toEqual({ state, seed: 3 })
+  })
+
+  it('migrates version 12 saves without the mercenary hire count', () => {
+    const state = battleState()
+    const v12State: Record<string, unknown> = { ...saveState(state) }
+    delete v12State.mercenariesHired
+    const v12 = JSON.parse(JSON.stringify({ version: 12, seed: 3, state: v12State }))
+    expect(parseSave(v12)).toEqual({ state, seed: 3 })
+  })
+
+  it('loads tiles and units with the bought upgrades applied', () => {
+    const state = battleState()
+    state.upgrades = ['stoneRamparts', 'militiaBarracks']
+    const loaded = loadState(JSON.parse(JSON.stringify(saveState(state))))!
+    expect(loaded.tiles[0].def.health).toBe(ALL_TILE_DEFS.wall.health + 3)
+    expect(loaded.units[0].def.strength).toBe(UNIT_DEFS.militia.strength + 1)
+  })
+
   it('round-trips notices and the attack charge', () => {
     const state = battleState()
     state.attackCharge = 640

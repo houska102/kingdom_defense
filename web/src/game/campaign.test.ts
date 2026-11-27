@@ -99,11 +99,27 @@ describe('Sellswords upkeep', () => {
 })
 
 describe('mergeUnlocks', () => {
-  it('stacks tile unlocks and keeps unit unlocks unique', () => {
+  it('stacks tile and unit unlocks', () => {
     const first = mergeUnlocks({ tileUnlocks: {}, unitUnlocks: [] }, [tileCard(0), unitCard(0)])
     const second = mergeUnlocks(first, [tileCard(0), tileCard(1), unitCard(0)])
     expect(second.tileUnlocks).toEqual({ [UNLOCKABLE_TILES[0].id]: 2, [UNLOCKABLE_TILES[1].id]: 1 })
-    expect(second.unitUnlocks).toEqual([UNLOCKABLE_UNITS[0].id])
+    expect(second.unitUnlocks).toEqual([UNLOCKABLE_UNITS[0].id, UNLOCKABLE_UNITS[0].id])
+  })
+
+  it('caps unique unit unlocks at 1', () => {
+    const captainCard = (id: string): Card => ({
+      id,
+      name: '',
+      description: '',
+      target: null,
+      effect: { kind: 'unlockUnit', unit: ALL_UNIT_DEFS.captain },
+      nextCity: true,
+    })
+    const unlocks = mergeUnlocks({ tileUnlocks: {}, unitUnlocks: [] }, [
+      captainCard('a'),
+      captainCard('b'),
+    ])
+    expect(unlocks.unitUnlocks).toEqual(['captain'])
   })
 
   it('caps unique tile unlocks at 1', () => {
@@ -133,7 +149,11 @@ describe('createCity', () => {
   it('carries unlocks into the next city and resets the rest', () => {
     const rng = createRng(1)
     const unlocks = mergeUnlocks({ tileUnlocks: {}, unitUnlocks: [] }, [tileCard(0), unitCard(1)])
-    const city = createCity({ cityIndex: 1, cityResults: [], ...unlocks, gold: 5 }, 42, rng)
+    const city = createCity(
+      { cityIndex: 1, cityResults: [], ...unlocks, gold: 5, upgrades: [] },
+      42,
+      rng,
+    )
 
     expect(city.phase).toBe('setup')
     expect(city.gold).toBe(5)
@@ -147,7 +167,14 @@ describe('createCity', () => {
     const index = CITY_CONFIGS.findIndex((c) => c.prebuilt.length > 0)
     const config = CITY_CONFIGS[index]
     const city = createCity(
-      { cityIndex: index, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0 },
+      {
+        cityIndex: index,
+        cityResults: [],
+        tileUnlocks: {},
+        unitUnlocks: [],
+        gold: 0,
+        upgrades: [],
+      },
       0,
       createRng(2),
     )
@@ -163,7 +190,7 @@ describe('createCity', () => {
     expect(CITY_CONFIGS).toHaveLength(10)
     CITY_CONFIGS.forEach((_, cityIndex) => {
       const city = createCity(
-        { cityIndex, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0 },
+        { cityIndex, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0, upgrades: [] },
         0,
         createRng(cityIndex),
       )
@@ -183,7 +210,7 @@ describe('createCity', () => {
   it('rolls 2-3 battle events for every city', () => {
     CITY_CONFIGS.forEach((_, cityIndex) => {
       const city = createCity(
-        { cityIndex, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0 },
+        { cityIndex, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0, upgrades: [] },
         0,
         createRng(cityIndex),
       )

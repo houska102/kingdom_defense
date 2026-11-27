@@ -34,6 +34,15 @@ describe('hireMercenary', () => {
     expect(g.state.reports[0].lines.at(-1)).toMatch(/^Hired .+ for 3 gold\.$/)
   })
 
+  it('raises the price by 1 for every hire in the city', () => {
+    const g = campGame(7)
+    hireMercenary(g)
+    expect(mercenaryCost(g)).toBe(4)
+    hireMercenary(g)
+    expect(g.state.gold).toBe(0)
+    expect(mercenaryCost(g)).toBe(5)
+  })
+
   it('does nothing without enough gold', () => {
     const g = campGame(2)
     const before = g.state.units.length

@@ -43,6 +43,20 @@ function addAttack(g: Game, cell: number, strength: number, status: AttackStatus
   return attack
 }
 
+describe('garrison picks', () => {
+  it('picks as many copies of a unit as it has in the pool', () => {
+    const g = createGame(42)
+    g.state.unitUnlocks = ['crossbowmen', 'crossbowmen']
+    const crossbowmen = garrisonPool(g).find((u) => u.id === 'crossbowmen')!
+    toggleUnit(g, 'crossbowmen', 0)
+    toggleUnit(g, 'crossbowmen', 1)
+    expect(g.state.pickedUnitDefIds).toEqual(['crossbowmen', 'crossbowmen'])
+    expect(canPickUnit(g, crossbowmen)).toBe(false)
+    toggleUnit(g, 'crossbowmen', 1)
+    expect(g.state.pickedUnitDefIds).toEqual(['crossbowmen'])
+  })
+})
+
 describe('defend orders', () => {
   it('lists resting units first, units on other attacks next, locked units last', () => {
     const g = battleGame()

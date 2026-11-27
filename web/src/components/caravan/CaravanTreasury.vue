@@ -4,7 +4,7 @@ import { caravanGold, state } from '@/game/store'
 
 <template>
   <p v-if="caravanGold() > 0" class="line">Caravan carries {{ caravanGold() }} gold</p>
-  <p v-if="state.escapedGold > 0" class="line">
+  <p v-if="state.escapedGold > 0 && state.phase === 'battle'" class="line">
     {{ state.escapedGold }} gold secured for the next city
   </p>
 </template>

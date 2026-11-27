@@ -1,6 +1,13 @@
 <script setup lang="ts">
-import { ALL_TILE_DEFS as TILE_DEFS } from '@/game/data'
-import { selectTileDef, state } from '@/game/store'
+import { computed } from 'vue'
+import { selectTileDef, state, tileDef } from '@/game/store'
+
+const entries = computed(() =>
+  Object.entries(state.palette).flatMap(([defId, count]) => {
+    const def = tileDef(defId)
+    return def ? [{ def, count }] : []
+  }),
+)
 </script>
 
 <template>
@@ -9,20 +16,18 @@ import { selectTileDef, state } from '@/game/store'
     <p class="hint">Pick a building, then click an empty cell. Click a placed tile to remove it.</p>
     <div class="list">
       <button
-        v-for="(count, defId) in state.palette"
-        :key="defId"
+        v-for="{ def, count } in entries"
+        :key="def.id"
         class="item"
-        :class="{ selected: state.selectedTileDefId === defId }"
+        :class="{ selected: state.selectedTileDefId === def.id }"
         :disabled="count === 0"
-        @click="selectTileDef(defId as string)"
+        @click="selectTileDef(def.id)"
       >
         <span class="title">
-          {{ TILE_DEFS[defId].name }} <span class="count">x{{ count }}</span>
+          {{ def.name }} <span class="count">x{{ count }}</span>
         </span>
-        <span class="stats"
-          >DEF {{ TILE_DEFS[defId].defense }} / HP {{ TILE_DEFS[defId].health }}</span
-        >
-        <span class="desc">{{ TILE_DEFS[defId].description }}</span>
+        <span class="stats">DEF {{ def.defense }} / HP {{ def.health }}</span>
+        <span class="desc">{{ def.description }}</span>
       </button>
     </div>
   </section>

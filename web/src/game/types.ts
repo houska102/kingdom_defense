@@ -3,8 +3,8 @@ export type TilePassive =
   | { kind: 'garrisonRegen'; amount: number }
   /** While standing, every living unit regains `amount` health at the end of each day. */
   | { kind: 'garrisonHeal'; amount: number }
-  /** At the start of the defense, adds one `unitDefId` per standing tile of `perTileDefId`. */
-  | { kind: 'recruitPerTile'; perTileDefId: string; unitDefId: string }
+  /** At the start of the defense, adds `count` (default 1) `unitDefId` per standing tile of `perTileDefId`. */
+  | { kind: 'recruitPerTile'; perTileDefId: string; unitDefId: string; count?: number }
   /** Raises the chance that a triggered event is good by `amount` (0.1 = +10%). */
   | { kind: 'goodEventBonus'; amount: number }
   /** Can't be attacked while another standing tile shares its lane. */
@@ -27,6 +27,16 @@ export type TilePassive =
   | { kind: 'summonUnit'; unitDefId: string; every: number; max: number }
   /** Fights on adjacent tiles last `ticks` ticks. */
   | { kind: 'adjacentFightTicks'; ticks: number }
+  /** While standing, recruit cards add `amount` extra units. */
+  | { kind: 'recruitBonus'; amount: number }
+  /** In cities invaded by `faction`, attacks on adjacent tiles are `amount` weaker. */
+  | { kind: 'adjacentFactionReduction'; faction: EnemyFaction; amount: number }
+  /** The first time the tile can be attacked, every unit regains full endurance. */
+  | { kind: 'finalRally' }
+  /** While standing, units cost no upkeep. */
+  | { kind: 'freeUpkeep' }
+  /** While standing, every unit regains `amount` endurance at the end of each day. */
+  | { kind: 'garrisonRest'; amount: number }
 
 export type TilePassiveKind = TilePassive['kind']
 /** Passive kinds that carry a numeric `amount`. */
@@ -82,6 +92,12 @@ export type EnemyPassive =
   | { kind: 'overpower'; amount: number }
   /** +`amount` attack to every other attack in the city while it lasts. */
   | { kind: 'warDrums'; amount: number }
+  /** The fight lasts `ticks` longer. */
+  | { kind: 'shambling'; ticks: number }
+  /** Events on its attack are `amount` (0-1) less likely to be good. */
+  | { kind: 'darkPrayers'; amount: number }
+  /** +`amount` attack while no defender is on the attack. */
+  | { kind: 'savage'; amount: number }
 
 export interface EnemyDef {
   id: string
@@ -89,6 +105,8 @@ export interface EnemyDef {
   faction: EnemyFaction
   description: string
   passive: EnemyPassive
+  /** The faction's common attacker, rolled whenever no typed enemy is. */
+  basic?: boolean
 }
 
 export interface TileDef {
@@ -112,6 +130,25 @@ export interface UnitDef {
   endurance: number
   description: string
   passive?: UnitPassive
+  /** Can be trained at most once per campaign. */
+  unique?: boolean
+}
+
+/** Bought in the shop between cities, changes tile and unit definitions for the rest of the campaign. */
+export interface UpgradeDef {
+  id: string
+  name: string
+  /** Tile def id that must be owned (default or unlocked) for the upgrade to be offered. */
+  buildingId: string
+  /** Price in the first cities, raised by `SHOP_PRICE_STEP` every few cities. */
+  cost: number
+  description: string
+  /** Applied to the def of `buildingId`. */
+  tile?: (def: TileDef) => TileDef
+  /** Applied to unit defs by id, summons included. */
+  units?: Record<string, (def: UnitDef) => UnitDef>
+  /** Extra garrison picks in every city. */
+  garrisonPicks?: number
 }
 
 export interface Tile {
@@ -126,6 +163,8 @@ export interface Tile {
   hoard?: number
   /** Ordered to escape while attacked, leaves when the fight ends if it took no damage. */
   escaping?: boolean
+  /** Its `finalRally` already triggered in this city. */
+  rallied?: boolean
 }
 
 export interface PrebuiltTile {
@@ -179,7 +218,7 @@ export interface Attack {
   tileDamageDealt: number
   /** Units sent in after the fight started, they fight at reduced strength. */
   rushed?: string[]
-  /** Typed enemy of the city's faction, undefined for plain Raiders. */
+  /** Enemy of the city's faction, undefined for plain Raiders (older saves). */
   enemy?: EnemyDef
   /** Attack taken off by `bombard` hits, for the rest of the fight. */
   shelled?: number
@@ -191,7 +230,8 @@ export type CardEffect =
   | { kind: 'repairTile'; amount: number }
   | { kind: 'fortifyTile'; amount: number }
   | { kind: 'restUnit'; heal: number }
-  | { kind: 'recruitUnit'; unit: UnitDef }
+  /** Adds `count` (default 1) copies of `unit`. */
+  | { kind: 'recruitUnit'; unit: UnitDef; count?: number }
   | { kind: 'gainGold'; amount: number }
   | { kind: 'unlockTile'; tile: TileDef }
   | { kind: 'unlockUnit'; unit: UnitDef }
@@ -280,6 +320,8 @@ export interface CampaignProgress {
   unitUnlocks: string[]
   /** Campaign-wide treasury, carried between cities. */
   gold: number
+  /** Ids of bought upgrades, see `UPGRADE_DEFS`. */
+  upgrades: string[]
 }
 
 export interface GameState extends CampaignProgress {
@@ -323,8 +365,14 @@ export interface GameState extends CampaignProgress {
   fallenUnits: number
   /** Gold carried away by escaped tiles, added to the treasury when the next city starts. */
   escapedGold: number
+  /** Mercenaries hired in the current city, each one raises the next hire's price. */
+  mercenariesHired: number
   /** Builds up every spawn tick, an attack hits each time it reaches `ATTACK_CHARGE_THRESHOLD`. */
   attackCharge: number
   /** Messages shown one by one. Ticks stop until they are seen. */
   notices: Notice[]
+  /** Upgrade ids offered in the shop after the city falls. */
+  shop: string[]
+  /** Shop upgrade ids picked by the player, bought when the next city starts. */
+  cart: string[]
 }

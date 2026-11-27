@@ -1,6 +1,6 @@
 import { describeBattleEffect } from './battleEvents'
 import { bonusRecruits } from './campaign'
-import { ALL_TILE_DEFS, ALL_UNIT_DEFS, PREVENT_BATTLE_EVENT_COST } from './data'
+import { PREVENT_BATTLE_EVENT_COST } from './data'
 import { createTile, createUnit } from './entities'
 import { logLine, type Game } from './game'
 import {
@@ -9,7 +9,11 @@ import {
   canPreventBattleEvent,
   canStartCity,
   currentBattleEvent,
+  defs,
+  pickedCopies,
   tileAt,
+  tileDef,
+  unitDef,
 } from './queries'
 
 export function acknowledgeBattleEvent(g: Game) {
@@ -31,7 +35,7 @@ export function selectTileDef({ state }: Game, defId: string | null) {
 
 export function placeTile(g: Game, cell: number, defId = g.state.selectedTileDefId) {
   const { state } = g
-  const def = defId ? ALL_TILE_DEFS[defId] : undefined
+  const def = defId ? tileDef(g, defId) : undefined
   if (!defId || !def || tileAt(g, cell) || (state.palette[defId] ?? 0) <= 0) return
   state.tiles.push(createTile(state, def, cell))
   state.palette[defId]--
@@ -47,23 +51,31 @@ export function removeTile(g: Game, cell: number) {
   state.palette[tile.def.id] = (state.palette[tile.def.id] ?? 0) + 1
 }
 
-export function toggleUnit(g: Game, defId: string) {
-  const { state } = g
-  const picked = state.pickedUnitDefIds
-  const def = ALL_UNIT_DEFS[defId]
-  if (picked.includes(defId)) {
-    state.pickedUnitDefIds = picked.filter((id) => id !== defId)
-  } else if (def && canPickUnit(g, def)) {
-    picked.push(defId)
-  }
+/** Adds another copy of `defId` to the picked garrison, if one is left in the pool. */
+export function pickUnit(g: Game, defId: string) {
+  const def = unitDef(g, defId)
+  if (def && canPickUnit(g, def)) g.state.pickedUnitDefIds.push(defId)
+}
+
+/** Drops one picked copy of `defId`. */
+export function unpickUnit({ state }: Game, defId: string) {
+  const index = state.pickedUnitDefIds.lastIndexOf(defId)
+  if (index >= 0) state.pickedUnitDefIds.splice(index, 1)
+}
+
+/** Toggles copy number `copy` (0-based) of `defId`: drops a copy if it is picked, else adds one. */
+export function toggleUnit(g: Game, defId: string, copy = 0) {
+  if (pickedCopies(g, defId) > copy) unpickUnit(g, defId)
+  else pickUnit(g, defId)
 }
 
 export function startCity(g: Game) {
   const { state } = g
   if (!canStartCity(g)) return
+  const { units } = defs(g)
   state.units = [
-    ...state.pickedUnitDefIds.map((id) => ALL_UNIT_DEFS[id]),
-    ...bonusRecruits(state.tiles),
+    ...state.pickedUnitDefIds.map((id) => units[id]),
+    ...bonusRecruits(state.tiles, state.upgrades),
   ].map((def) => createUnit(state, def))
   state.selectedTileDefId = null
   state.day = 1
@@ -86,7 +98,7 @@ function applyBattleEvents(g: Game) {
         break
       case 'recruits':
         for (let i = 0; i < effect.amount; i++) {
-          state.units.push(createUnit(state, rng.pick(Object.values(ALL_UNIT_DEFS))))
+          state.units.push(createUnit(state, rng.pick(Object.values(defs(g).units))))
         }
         break
       case 'unitHealthLoss':

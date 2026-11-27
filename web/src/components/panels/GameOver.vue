@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { CAMPAIGN_LENGTH } from '@/game/data'
 import { currentCity, nextCity, restart, state, totalDays } from '@/game/store'
+import UpgradeShop from './UpgradeShop.vue'
 </script>
 
 <template>
@@ -9,7 +10,7 @@ import { currentCity, nextCity, restart, state, totalDays } from '@/game/store'
     <p>{{ state.fallReason }}</p>
     <p class="score">Days survived: {{ state.day - 1 }}</p>
     <p v-if="state.escapedGold > 0">
-      Refugees bring {{ state.escapedGold }} gold to the next city.
+      Refugees brought {{ state.escapedGold }} gold to the treasury.
     </p>
     <template v-if="state.unlocks.length">
       <h3>Unlocked for later cities</h3>
@@ -17,6 +18,7 @@ import { currentCity, nextCity, restart, state, totalDays } from '@/game/store'
         <li v-for="card in state.unlocks" :key="card.id">{{ card.name }}</li>
       </ul>
     </template>
+    <UpgradeShop />
     <p class="muted">{{ CAMPAIGN_LENGTH - state.cityIndex - 1 }} cities remain.</p>
     <button class="btn" @click="nextCity">Retreat to the next city</button>
   </section>

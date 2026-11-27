@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { CAMPAIGN_LENGTH, ENEMY_DEFS, ENEMY_FACTIONS } from './data'
 import {
   absorbCost,
+  basicEnemyOf,
   enemiesOf,
   enemyAttackBonus,
+  enemyFightTicks,
   rollEnemy,
   typedEnemyChance,
   warDrumsFrom,
@@ -38,20 +40,28 @@ describe('rollEnemy', () => {
     for (const faction of ENEMY_FACTIONS) expect(enemiesOf(faction)).toHaveLength(4)
   })
 
-  it.each(ENEMY_FACTIONS)('only rolls %s, mixed with plain Raiders', (faction) => {
+  it('gives every faction one basic unit', () => {
+    for (const faction of ENEMY_FACTIONS) {
+      expect(basicEnemyOf(faction).faction).toBe(faction)
+      expect(enemiesOf(faction)).not.toContain(basicEnemyOf(faction))
+    }
+  })
+
+  it.each(ENEMY_FACTIONS)('only rolls %s, mixed with its basic unit', (faction) => {
     const rng = createRng(7)
     const rolls = Array.from({ length: 200 }, () => rollEnemy(faction, 5, rng))
-    const typed = rolls.filter((e) => e !== undefined)
+    const typed = rolls.filter((e) => !e.basic)
     expect(typed.length).toBeGreaterThan(0)
     expect(typed.length).toBeLessThan(rolls.length)
-    expect(typed.every((e) => e.faction === faction)).toBe(true)
+    expect(rolls.every((e) => e.faction === faction)).toBe(true)
   })
 
   it('rolls more typed enemies in later cities', () => {
     const count = (cityIndex: number) => {
       const rng = createRng(3)
-      return Array.from({ length: 500 }, () => rollEnemy('orcs', cityIndex, rng)).filter(Boolean)
-        .length
+      return Array.from({ length: 500 }, () => rollEnemy('orcs', cityIndex, rng)).filter(
+        (e) => !e.basic,
+      ).length
     }
     expect(count(CAMPAIGN_LENGTH - 1)).toBeGreaterThan(count(0))
   })
@@ -92,6 +102,20 @@ describe('enemyAttackBonus', () => {
 
   it('grows with every defender for trolls, on top of war drums', () => {
     expect(enemyAttackBonus(attack('a', 'trolls'), units(4), { ...ctx, warDrums: 1 })).toBe(5)
+  })
+
+  it('adds the savage bonus for orc grunts only while undefended', () => {
+    const grunts = attack('a', 'orcGrunts')
+    expect(enemyAttackBonus(grunts, [], ctx)).toBe(1)
+    expect(enemyAttackBonus(grunts, units(1), ctx)).toBe(0)
+  })
+})
+
+describe('enemyFightTicks', () => {
+  it('makes zombie fights 1 tick longer', () => {
+    expect(enemyFightTicks(attack('a', 'zombies').enemy)).toBe(1)
+    expect(enemyFightTicks(attack('a', 'trolls').enemy)).toBe(0)
+    expect(enemyFightTicks(undefined)).toBe(0)
   })
 })
 

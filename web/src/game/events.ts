@@ -1,5 +1,6 @@
 import type { CombatModifiers } from './combat'
 import { EVENT_CHANCE, EVENT_DEFS, GOOD_EVENT_CHANCE } from './data'
+import { enemyPassive } from './enemies'
 import { passiveTotal } from './entities'
 import type { Rng } from './rng'
 import type { Attack, GameEvent, Tile, TriggeredEvent, Unit } from './types'
@@ -15,6 +16,12 @@ export function inspiringBonus(units: Unit[]): number {
     (sum, u) => sum + (u.def.passive?.kind === 'inspiring' ? u.def.passive.amount : 0),
     0,
   )
+}
+
+/** Good event chance of one attack: `base`, its defenders' Inspiring and its enemy's Dark Prayers. */
+export function attackGoodChance(base: number, attack: Attack, units: Unit[]): number {
+  const darkPrayers = enemyPassive(attack, 'darkPrayers')?.amount ?? 0
+  return Math.min(1, Math.max(0, base + inspiringBonus(units) - darkPrayers))
 }
 
 const GOOD_EVENTS = EVENT_DEFS.filter((e) => e.good)

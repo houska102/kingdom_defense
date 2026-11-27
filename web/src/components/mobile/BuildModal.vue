@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ALL_TILE_DEFS } from '@/game/data'
 import { tileDefense } from '@/game/entities'
-import { placeTile, removeTile, state, tileAt } from '@/game/store'
+import { placeTile, removeTile, state, tileAt, tileDef } from '@/game/store'
 import AppModal from '@/components/shared/AppModal.vue'
 
 const props = defineProps<{ cell: number }>()
@@ -12,7 +11,10 @@ const tile = computed(() => tileAt(props.cell))
 const available = computed(() =>
   Object.entries(state.palette)
     .filter(([defId, count]) => count > 0 && defId !== tile.value?.def.id)
-    .map(([defId, count]) => ({ def: ALL_TILE_DEFS[defId], count })),
+    .flatMap(([defId, count]) => {
+      const def = tileDef(defId)
+      return def ? [{ def, count }] : []
+    }),
 )
 
 function build(defId: string) {

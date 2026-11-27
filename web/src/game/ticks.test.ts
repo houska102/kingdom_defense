@@ -3,6 +3,7 @@ import { attackCount } from './attacks'
 import {
   ATTACK_CHARGE_THRESHOLD,
   ATTACK_ROLL_SPREAD,
+  ATTACK_ROLL_SPREAD_PER_DAY,
   ATTACKS_PER_DAY_FACTOR,
   DAY_TICKS,
   UNIT_DEFS,
@@ -62,14 +63,22 @@ describe('spawning', () => {
     }
   })
 
-  it('moves the charge range up each day without widening it', () => {
-    let previousMin = -1
-    for (let day = 1; day <= 15; day += 2) {
+  it('widens the charge range every day around the day average', () => {
+    for (let day = 1; day <= 15; day++) {
       const [min, max] = attackChargeRange(day, 6)
-      expect(max - min).toBe(ATTACK_ROLL_SPREAD)
-      expect(min).toBeGreaterThan(previousMin)
-      previousMin = min
+      const mean = spawnRate(day, 6) * ATTACK_CHARGE_THRESHOLD
+      expect(min).toBeGreaterThanOrEqual(0)
+      expect((min + max) / 2).toBeCloseTo(mean, 0)
+      if (min > 0) {
+        expect(max - min).toBe(ATTACK_ROLL_SPREAD + (day - 1) * ATTACK_ROLL_SPREAD_PER_DAY)
+      }
     }
+  })
+
+  it('narrows the range instead of rolling below 0', () => {
+    // 5 fewer attacks a day leaves an average of 50 charge per tick on day 10.
+    expect(attackChargeRange(10, 4, -5)).toEqual([0, 100])
+    expect(attackChargeRange(10, 4, -100)).toEqual([0, 0])
   })
 
   it('charges about the daily attack count per day on average', () => {

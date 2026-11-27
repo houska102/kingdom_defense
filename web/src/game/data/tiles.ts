@@ -128,7 +128,8 @@ export const UNLOCKABLE_TILES: TileDef[] = [
       { kind: 'goldIncome', amount: 1 },
       { kind: 'mercenaryHire', cost: 3 },
     ],
-    description: 'While standing, earns 1 gold per day and lets you hire a random unit for 3 gold.',
+    description:
+      'While standing, earns 1 gold per day and lets you hire a random unit for 3 gold, +1 per hire in this city.',
   },
   {
     id: 'granary',

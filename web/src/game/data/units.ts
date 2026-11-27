@@ -99,6 +99,7 @@ export const UNLOCKABLE_UNITS: UnitDef[] = [
     health: 4,
     endurance: 3,
     passive: { kind: 'inspiring', amount: 0.15 },
+    unique: true,
     description: 'Inspiring: events on the attack they defend are 15% more likely to be good.',
   },
   {
@@ -127,6 +128,7 @@ export const UNLOCKABLE_UNITS: UnitDef[] = [
     health: 5,
     endurance: 2,
     passive: { kind: 'bloodlust', amount: 1 },
+    unique: true,
     description:
       'Bloodlust: +1 strength and +1 max endurance for each unit that died in this city.',
   },
@@ -137,6 +139,7 @@ export const UNLOCKABLE_UNITS: UnitDef[] = [
     health: 4,
     endurance: 3,
     passive: { kind: 'banner', amount: 1 },
+    unique: true,
     description: 'Banner: +1 strength to every other unit on the same attack.',
   },
 ]

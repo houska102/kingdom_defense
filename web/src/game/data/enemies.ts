@@ -8,10 +8,34 @@ export const FACTION_NAMES: Record<EnemyFaction, string> = {
   orcs: 'Orcs',
 }
 
-/** Shown for attacks without a typed enemy. */
+/** Shown for attacks without an enemy, only found in older saves. */
 export const RAIDERS_NAME = 'Raiders'
 
 export const ENEMY_DEFS: EnemyDef[] = [
+  {
+    id: 'zombies',
+    name: 'Zombies',
+    faction: 'undead',
+    basic: true,
+    passive: { kind: 'shambling', ticks: 1 },
+    description: 'Shambling: they never stop coming, the fight lasts 1 tick longer.',
+  },
+  {
+    id: 'cultists',
+    name: 'Cultists',
+    faction: 'demons',
+    basic: true,
+    passive: { kind: 'darkPrayers', amount: 0.05 },
+    description: 'Dark Prayers: events on their attack are 5% more likely to be bad.',
+  },
+  {
+    id: 'orcGrunts',
+    name: 'Orc Grunts',
+    faction: 'orcs',
+    basic: true,
+    passive: { kind: 'savage', amount: 1 },
+    description: 'Savage: +1 attack while no defender stands against them.',
+  },
   {
     id: 'skeletons',
     name: 'Skeletons',

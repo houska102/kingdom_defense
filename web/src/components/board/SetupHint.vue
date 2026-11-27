@@ -3,10 +3,14 @@ import { computed } from 'vue'
 import { ALL_TILE_DEFS, ALL_UNIT_DEFS } from '@/game/data'
 import { currentCity, garrisonPicks, state } from '@/game/store'
 
-const kingdomUnlocks = computed(() => [
-  ...Object.entries(state.tileUnlocks).map(([id, n]) => `${ALL_TILE_DEFS[id].name} +${n}`),
-  ...state.unitUnlocks.map((id) => ALL_UNIT_DEFS[id].name),
-])
+const kingdomUnlocks = computed(() => {
+  const units: Record<string, number> = {}
+  for (const id of state.unitUnlocks) units[id] = (units[id] ?? 0) + 1
+  return [
+    ...Object.entries(state.tileUnlocks).map(([id, n]) => `${ALL_TILE_DEFS[id].name} +${n}`),
+    ...Object.entries(units).map(([id, n]) => `${ALL_UNIT_DEFS[id].name}${n > 1 ? ` x${n}` : ''}`),
+  ]
+})
 
 const hasPrebuilt = computed(() => state.tiles.some((t) => t.prebuilt))
 </script>

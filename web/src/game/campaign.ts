@@ -1,8 +1,6 @@
 import { DIRECTIONS } from './attacks'
 import { rollBattleEvents } from './battleEvents'
 import {
-  ALL_TILE_DEFS,
-  ALL_UNIT_DEFS,
   CITY_CONFIGS,
   DEFAULT_PALETTE,
   ENEMY_FACTIONS,
@@ -14,6 +12,7 @@ import {
 } from './data'
 import { createTile, tilePassives } from './entities'
 import type { Rng } from './rng'
+import { defTables } from './upgrades'
 import type { CampaignProgress, Card, CityConfig, GameState, Tile, Unit, UnitDef } from './types'
 
 export const cityConfig = (cityIndex: number): CityConfig => CITY_CONFIGS[cityIndex]
@@ -34,8 +33,9 @@ export function buildPalette(tileUnlocks: Record<string, number>): Record<string
   return palette
 }
 
-export function garrisonPool(unitUnlocks: string[]): UnitDef[] {
-  return [...Object.values(UNIT_DEFS), ...unitUnlocks.map((id) => ALL_UNIT_DEFS[id])]
+export function garrisonPool(unitUnlocks: string[], upgrades: readonly string[] = []): UnitDef[] {
+  const { units } = defTables(upgrades)
+  return [...Object.keys(UNIT_DEFS), ...unitUnlocks].map((id) => units[id])
 }
 
 export function garrisonPicks(poolSize: number): number {
@@ -61,7 +61,7 @@ export function payUpkeep(units: Unit[], gold: number): { gold: number; dismisse
   return { gold, dismissed }
 }
 
-/** Folds next-city cards into the campaign unlocks. Unit and unique tile unlocks never duplicate. */
+/** Folds next-city cards into the campaign unlocks. Unlocks stack, unique ones never do. */
 export function mergeUnlocks(
   progress: Pick<CampaignProgress, 'tileUnlocks' | 'unitUnlocks'>,
   cards: Card[],
@@ -72,7 +72,10 @@ export function mergeUnlocks(
     if (card.effect.kind === 'unlockTile') {
       const { id, unique } = card.effect.tile
       tileUnlocks[id] = unique ? 1 : (tileUnlocks[id] ?? 0) + 1
-    } else if (card.effect.kind === 'unlockUnit' && !unitUnlocks.includes(card.effect.unit.id)) {
+    } else if (
+      card.effect.kind === 'unlockUnit' &&
+      !(card.effect.unit.unique && unitUnlocks.includes(card.effect.unit.id))
+    ) {
       unitUnlocks.push(card.effect.unit.id)
     }
   }
@@ -80,12 +83,14 @@ export function mergeUnlocks(
 }
 
 /** Extra units granted by `recruitPerTile` passives of standing tiles at the start of the defense. */
-export function bonusRecruits(tiles: Tile[]): UnitDef[] {
+export function bonusRecruits(tiles: Tile[], upgrades: readonly string[] = []): UnitDef[] {
+  const { units } = defTables(upgrades)
   const standing = tiles.filter((t) => t.health > 0)
   return standing.flatMap((tile) =>
     tilePassives(tile, 'recruitPerTile').flatMap((passive) => {
-      const count = standing.filter((t) => t.def.id === passive.perTileDefId).length
-      return Array.from({ length: count }, () => ALL_UNIT_DEFS[passive.unitDefId])
+      const perTile = standing.filter((t) => t.def.id === passive.perTileDefId).length
+      const count = perTile * (passive.count ?? 1)
+      return Array.from({ length: count }, () => units[passive.unitDefId])
     }),
   )
 }
@@ -122,11 +127,15 @@ export function createCity(progress: CampaignProgress, nextId: number, rng: Rng)
     fallReason: null,
     fallenUnits: 0,
     escapedGold: 0,
+    mercenariesHired: 0,
     attackCharge: 0,
     notices: [],
+    shop: [],
+    cart: [],
   }
+  const { tiles } = defTables(progress.upgrades)
   for (const p of config.prebuilt) {
-    const tile = createTile(state, ALL_TILE_DEFS[p.defId], p.y * state.gridSize + p.x)
+    const tile = createTile(state, tiles[p.defId], p.y * state.gridSize + p.x)
     tile.health = p.health ?? tile.def.health
     tile.prebuilt = true
     state.tiles.push(tile)
@@ -136,7 +145,7 @@ export function createCity(progress: CampaignProgress, nextId: number, rng: Rng)
 
 export function newCampaign(rng: Rng): GameState {
   return createCity(
-    { cityIndex: 0, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0 },
+    { cityIndex: 0, cityResults: [], tileUnlocks: {}, unitUnlocks: [], gold: 0, upgrades: [] },
     0,
     rng,
   )

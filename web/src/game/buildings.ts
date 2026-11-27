@@ -1,7 +1,6 @@
-import { SUMMON_DEFS } from './data'
 import { createUnit, tilePassives } from './entities'
 import { logLine, type Game } from './game'
-import { isUnitLocked, previewAttack, tileById } from './queries'
+import { attackOfUnit, defs, previewAttack, tileById } from './queries'
 import { cityTick } from './ticks'
 import type { Attack, Tile, TilePassiveKind, TimedPassive, Unit, UnitDef } from './types'
 
@@ -15,24 +14,29 @@ function standingPassives<K extends TilePassiveKind>({ state }: Game, kind: K) {
 const triggersNow = ({ state }: Game, passive: TimedPassive) =>
   cityTick(state.day, state.tick) % passive.every === 0
 
-/** Field Hospitals, Trebuchets and Kennels act on their own timers. */
-export function buildingTick(g: Game) {
+/**
+ * Field Hospitals, Trebuchets and Kennels act on their own timers.
+ * `engaged` holds the units that were on an attack when the tick started.
+ */
+export function buildingTick(g: Game, engaged: Set<string>) {
   for (const { tile, passive } of standingPassives(g, 'fieldHeal')) {
-    if (triggersNow(g, passive)) fieldHeal(g, tile, passive.amount)
+    if (triggersNow(g, passive)) fieldHeal(g, tile, passive.amount, engaged)
   }
   for (const { tile, passive } of standingPassives(g, 'bombard')) {
     if (triggersNow(g, passive)) bombard(g, tile, passive.amount)
   }
   for (const { tile, passive } of standingPassives(g, 'summonUnit')) {
-    const def = SUMMON_DEFS[passive.unitDefId]
+    const def = defs(g).summons[passive.unitDefId]
     if (def && triggersNow(g, passive)) summonUnit(g, tile, def, passive.max)
   }
 }
 
-/** Heals the unit missing the most health among those not fighting. */
-function fieldHeal(g: Game, tile: Tile, amount: number) {
+/** Heals the most wounded unit that is on no attack and wasn't on one when the tick started. */
+function fieldHeal(g: Game, tile: Tile, amount: number, engaged: Set<string>) {
   const missing = (u: Unit) => u.def.health - u.health
-  const wounded = g.state.units.filter((u) => !isUnitLocked(g, u.id) && missing(u) > 0)
+  const wounded = g.state.units.filter(
+    (u) => !engaged.has(u.id) && !attackOfUnit(g, u.id) && missing(u) > 0,
+  )
   if (wounded.length === 0) return
   const unit = wounded.reduce((most, u) => (missing(u) > missing(most) ? u : most))
   const healed = Math.min(amount, missing(unit))

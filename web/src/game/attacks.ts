@@ -186,7 +186,7 @@ export interface SpawnContext {
   /** Ticks a new fight lasts. */
   duration: number
   bonus?: number
-  /** Typed enemy of a new attack, undefined for plain Raiders. */
+  /** Enemy of a new attack, undefined for plain Raiders. */
   rollEnemy?: () => EnemyDef | undefined
 }
 

@@ -1,11 +1,4 @@
-import {
-  ALL_TILE_DEFS,
-  ALL_UNIT_DEFS,
-  BATTLE_EVENT_DEFS,
-  ENEMY_DEFS,
-  EVENT_DEFS,
-  SUMMON_DEFS,
-} from './data'
+import { BATTLE_EVENT_DEFS, ENEMY_DEFS, EVENT_DEFS } from './data'
 import type {
   Attack,
   BattleEvent,
@@ -21,6 +14,7 @@ import type {
   Unit,
   UnitDef,
 } from './types'
+import { defTables } from './upgrades'
 
 /*
  * Saves keep definitions (tiles, units, enemies, events) as ids and look them up again on load,
@@ -42,7 +36,8 @@ export interface SavedAttack extends Omit<Attack, 'enemy' | 'event'> {
 
 export type SavedCardEffect =
   | Exclude<CardEffect, { kind: 'recruitUnit' | 'unlockTile' | 'unlockUnit' }>
-  | { kind: 'recruitUnit' | 'unlockUnit'; unitId: string }
+  | { kind: 'recruitUnit'; unitId: string; count?: number }
+  | { kind: 'unlockUnit'; unitId: string }
   | { kind: 'unlockTile'; tileId: string }
 
 export interface SavedCard extends Omit<Card, 'effect'> {
@@ -86,6 +81,7 @@ function saveAttack({ enemy, event, ...attack }: Attack): SavedAttack {
 function saveCardEffect(effect: CardEffect): SavedCardEffect {
   switch (effect.kind) {
     case 'recruitUnit':
+      return { kind: effect.kind, unitId: effect.unit.id, count: effect.count }
     case 'unlockUnit':
       return { kind: effect.kind, unitId: effect.unit.id }
     case 'unlockTile':
@@ -141,19 +137,28 @@ function lookup<T>(defs: Record<string, T>, id: string | undefined): T {
 const byId = <T extends { id: string }>(defs: T[]): Record<string, T> =>
   Object.fromEntries(defs.map((d) => [d.id, d]))
 
-const UNIT_LOOKUP: Record<string, UnitDef> = { ...ALL_UNIT_DEFS, ...SUMMON_DEFS }
-const TILE_LOOKUP: Record<string, TileDef> = ALL_TILE_DEFS
 const ENEMY_LOOKUP: Record<string, EnemyDef> = byId(ENEMY_DEFS)
 const EVENT_LOOKUP: Record<string, GameEvent> = byId(EVENT_DEFS)
 const BATTLE_EVENT_LOOKUP: Record<string, BattleEvent> = byId(BATTLE_EVENT_DEFS)
 
-const loadTile = ({ defId, ...tile }: SavedTile): Tile => ({
+/** Tile and unit definitions with the save's upgrades applied. */
+interface DefLookups {
+  tiles: Record<string, TileDef>
+  units: Record<string, UnitDef>
+}
+
+function defLookups(upgrades: string[]): DefLookups {
+  const tables = defTables(upgrades)
+  return { tiles: tables.tiles, units: { ...tables.units, ...tables.summons } }
+}
+
+const loadTile = (lookups: DefLookups, { defId, ...tile }: SavedTile): Tile => ({
   ...tile,
-  def: lookup(TILE_LOOKUP, defId),
+  def: lookup(lookups.tiles, defId),
 })
-const loadUnit = ({ defId, ...unit }: SavedUnit): Unit => ({
+const loadUnit = (lookups: DefLookups, { defId, ...unit }: SavedUnit): Unit => ({
   ...unit,
-  def: lookup(UNIT_LOOKUP, defId),
+  def: lookup(lookups.units, defId),
 })
 
 function loadAttack({ enemyId, eventId, ...attack }: SavedAttack): Attack {
@@ -164,19 +169,23 @@ function loadAttack({ enemyId, eventId, ...attack }: SavedAttack): Attack {
   }
 }
 
-function loadCardEffect(effect: SavedCardEffect): CardEffect {
+function loadCardEffect(lookups: DefLookups, effect: SavedCardEffect): CardEffect {
   switch (effect.kind) {
     case 'recruitUnit':
+      return { kind: effect.kind, unit: lookup(lookups.units, effect.unitId), count: effect.count }
     case 'unlockUnit':
-      return { kind: effect.kind, unit: lookup(UNIT_LOOKUP, effect.unitId) }
+      return { kind: effect.kind, unit: lookup(lookups.units, effect.unitId) }
     case 'unlockTile':
-      return { kind: effect.kind, tile: lookup(TILE_LOOKUP, effect.tileId) }
+      return { kind: effect.kind, tile: lookup(lookups.tiles, effect.tileId) }
     default:
       return effect
   }
 }
 
-const loadCard = (card: SavedCard): Card => ({ ...card, effect: loadCardEffect(card.effect) })
+const loadCard = (lookups: DefLookups, card: SavedCard): Card => ({
+  ...card,
+  effect: loadCardEffect(lookups, card.effect),
+})
 
 const loadTriggered = (t: { attackId: string; eventId: string }): TriggeredEvent => ({
   attackId: t.attackId,
@@ -197,16 +206,18 @@ export function loadState(saved: SavedState): GameState | null {
     ...rest
   } = saved
   try {
+    const lookups = defLookups(rest.upgrades)
+    const card = (c: SavedCard) => loadCard(lookups, c)
     return {
       ...rest,
-      tiles: tiles.map(loadTile),
-      units: units.map(loadUnit),
+      tiles: tiles.map((t) => loadTile(lookups, t)),
+      units: units.map((u) => loadUnit(lookups, u)),
       attacks: attacks.map(loadAttack),
       battleEvents: battleEventIds.map((id) => lookup(BATTLE_EVENT_LOOKUP, id)),
       pendingEvents: pendingEvents.map(loadTriggered),
-      draft: draft.map(loadCard),
-      pendingCard: pendingCard && loadCard(pendingCard),
-      unlocks: unlocks.map(loadCard),
+      draft: draft.map(card),
+      pendingCard: pendingCard && card(pendingCard),
+      unlocks: unlocks.map(card),
     }
   } catch (error) {
     if (error instanceof UnknownId) return null
@@ -233,6 +244,7 @@ const NUMBER_FIELDS = [
   'eventIndex',
   'fallenUnits',
   'escapedGold',
+  'mercenariesHired',
   'attackCharge',
 ] as const
 
@@ -249,6 +261,9 @@ const ARRAY_FIELDS = [
   'draft',
   'unlocks',
   'notices',
+  'upgrades',
+  'shop',
+  'cart',
 ] as const
 
 /** Checks the fields the game can't run without. Definitions are checked by `loadState`. */

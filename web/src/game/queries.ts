@@ -9,12 +9,13 @@ import {
 } from './campaign'
 import { caravanGold as caravanGoldOf } from './caravan'
 import { resolveAttack, splitAbsorbed, type CombatResult, type StrengthContext } from './combat'
-import { ALL_UNIT_DEFS, ATTACK_TICKS, PREVENT_BATTLE_EVENT_COST } from './data'
+import { ATTACK_TICKS, PREVENT_BATTLE_EVENT_COST } from './data'
 import { absorbCost, enemyAttackBonus, warDrumsFrom } from './enemies'
 import { isAdjacent, isEscape, passiveTotal, tilePassives } from './entities'
 import { eventModifiers } from './events'
 import type { Game } from './game'
 import { remainingPortion, ticksUntil } from './ticks'
+import { defTables, upgradePicks } from './upgrades'
 import type {
   Attack,
   BattleEffectKind,
@@ -22,6 +23,7 @@ import type {
   Direction,
   GameEvent,
   Tile,
+  TileDef,
   TimedPassive,
   TriggeredEvent,
   Unit,
@@ -31,7 +33,12 @@ import type {
 // Campaign and setup
 
 export const currentCity = ({ state }: Game) => cityConfig(state.cityIndex)
-export const garrisonPool = ({ state }: Game): UnitDef[] => poolForUnlocks(state.unitUnlocks)
+/** Definitions with the campaign's upgrades applied. */
+export const defs = ({ state }: Game) => defTables(state.upgrades)
+export const tileDef = (g: Game, id: string): TileDef | undefined => defs(g).tiles[id]
+export const unitDef = (g: Game, id: string): UnitDef | undefined => defs(g).units[id]
+export const garrisonPool = ({ state }: Game): UnitDef[] =>
+  poolForUnlocks(state.unitUnlocks, state.upgrades)
 export const battleModifier = ({ state }: Game, kind: BattleEffectKind) =>
   battleTotal(state.battleEvents, kind)
 
@@ -39,20 +46,25 @@ export const garrisonPicks = (g: Game): number =>
   Math.max(
     1,
     picksForPool(garrisonPool(g).filter((u) => !isFreePick(u)).length) +
-      battleModifier(g, 'garrisonPicks'),
+      battleModifier(g, 'garrisonPicks') +
+      upgradePicks(g.state.upgrades),
   )
 
-const pickedDefs = ({ state }: Game) => state.pickedUnitDefIds.map((id) => ALL_UNIT_DEFS[id])
+const pickedDefs = (g: Game) =>
+  g.state.pickedUnitDefIds.map((id) => unitDef(g, id)).filter((u): u is UnitDef => !!u)
 /** Picked units that use a garrison pick. */
 export const pickedCount = (g: Game) => pickedDefs(g).filter((u) => !isFreePick(u)).length
 export const pickedUpkeep = (g: Game) => pickedDefs(g).reduce((sum, u) => sum + upkeepOf(u), 0)
 
-/** Whether `def` can be added to the picked garrison. */
+/** Copies of `defId` already picked for the garrison. */
+export const pickedCopies = ({ state }: Game, defId: string) =>
+  state.pickedUnitDefIds.filter((id) => id === defId).length
+
+/** Whether another copy of `def` can be added to the picked garrison. */
 export function canPickUnit(g: Game, def: UnitDef): boolean {
   const { state } = g
-  if (state.pickedUnitDefIds.includes(def.id) || !garrisonPool(g).some((u) => u.id === def.id)) {
-    return false
-  }
+  const inPool = garrisonPool(g).filter((u) => u.id === def.id).length
+  if (pickedCopies(g, def.id) >= inPool) return false
   return isFreePick(def)
     ? state.gold >= pickedUpkeep(g) + upkeepOf(def)
     : pickedCount(g) < garrisonPicks(g)
@@ -114,7 +126,12 @@ export function cityReduction({ state }: Game, tile: Tile): number {
   const neighbors = state.tiles.filter(
     (t) => t.id !== tile.id && isAdjacent(t.cell, tile.cell, state.gridSize),
   )
-  return passiveTotal(neighbors, 'adjacentAttackReduction')
+  const factionReduction = neighbors
+    .filter((t) => t.health > 0)
+    .flatMap((t) => tilePassives(t, 'adjacentFactionReduction'))
+    .filter((p) => p.faction === state.enemyFaction)
+    .reduce((sum, p) => sum + p.amount, 0)
+  return passiveTotal(neighbors, 'adjacentAttackReduction') + factionReduction
 }
 
 /** Ticks a fight on `tile` lasts, shortened by adjacent standing `adjacentFightTicks` tiles. */
@@ -139,16 +156,20 @@ export function exposedSidesOf({ state }: Game, tile: Tile): Direction[] {
 
 // Treasury
 
-/** Cheapest mercenary price offered by a standing tile, or undefined if none can hire. */
+/**
+ * Price of the next mercenary: the cheapest one offered by a standing tile, +1 for every hire
+ * in this city. Undefined if no tile can hire.
+ */
 export function mercenaryCost({ state }: Game): number | undefined {
   const costs = state.tiles
     .filter((t) => t.health > 0)
     .flatMap((t) => tilePassives(t, 'mercenaryHire'))
     .map((p) => p.cost)
-  return costs.length ? Math.min(...costs) : undefined
+  return costs.length ? Math.min(...costs) + state.mercenariesHired : undefined
 }
 
-export const goldIncome = ({ state }: Game) => passiveTotal(state.tiles, 'goldIncome')
+/** Rounded down, Tithes give each House half a gold. */
+export const goldIncome = ({ state }: Game) => Math.floor(passiveTotal(state.tiles, 'goldIncome'))
 export const caravanGold = ({ state }: Game) => caravanGoldOf(state.tiles)
 
 export function canHireMercenary(g: Game): boolean {

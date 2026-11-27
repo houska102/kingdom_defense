@@ -40,11 +40,21 @@ describe('fallCity', () => {
     expect(g.state).toMatchObject({ attacks: [], pendingEvents: [], paused: false })
   })
 
+  it('adds the escaped gold to the treasury and opens the shop', () => {
+    const g = createGame(1)
+    g.state.gold = 3
+    g.state.escapedGold = 2
+    fallCity(g, 'The Keep was destroyed.')
+    expect(g.state.gold).toBe(5)
+    expect(g.state.shop.length).toBeGreaterThan(0)
+  })
+
   it('ends the campaign in the last city', () => {
     const g = createGame(1)
     g.state.cityIndex = CAMPAIGN_LENGTH - 1
     fallCity(g, 'Every tile was destroyed.')
     expect(g.state.phase).toBe('campaignOver')
+    expect(g.state.shop).toEqual([])
   })
 })
 

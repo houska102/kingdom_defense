@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { ALL_TILE_DEFS, ALL_UNIT_DEFS, EVENT_DEFS, GOOD_EVENT_CHANCE } from './data'
+import { ALL_TILE_DEFS, ALL_UNIT_DEFS, ENEMY_DEFS, EVENT_DEFS, GOOD_EVENT_CHANCE } from './data'
 import { createTile, createUnit } from './entities'
-import { eventModifiers, goodEventChance, inspiringBonus, rollEvents } from './events'
+import {
+  attackGoodChance,
+  eventModifiers,
+  goodEventChance,
+  inspiringBonus,
+  rollEvents,
+} from './events'
 import { createRng } from './rng'
 import type { Attack, GameEvent } from './types'
 
@@ -78,6 +84,22 @@ describe('inspiringBonus', () => {
     const militia = createUnit(ids, ALL_UNIT_DEFS.militia)
     expect(inspiringBonus([militia])).toBe(0)
     expect(inspiringBonus([captain, militia, captain])).toBeCloseTo(0.3)
+  })
+})
+
+describe('attackGoodChance', () => {
+  const cultists = { ...attacks(1)[0], enemy: ENEMY_DEFS.find((e) => e.id === 'cultists') }
+
+  it('is lowered by 5% against cultists', () => {
+    expect(attackGoodChance(0.7, attacks(1)[0], [])).toBeCloseTo(0.7)
+    expect(attackGoodChance(0.7, cultists, [])).toBeCloseTo(0.65)
+  })
+
+  it('adds inspiring and stays between 0 and 1', () => {
+    const captain = createUnit({ nextId: 0 }, ALL_UNIT_DEFS.captain)
+    expect(attackGoodChance(0.7, cultists, [captain])).toBeCloseTo(0.8)
+    expect(attackGoodChance(0, cultists, [])).toBe(0)
+    expect(attackGoodChance(1, attacks(1)[0], [captain])).toBe(1)
   })
 })
 

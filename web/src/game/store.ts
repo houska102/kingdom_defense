@@ -13,6 +13,7 @@ import { createRng } from './rng'
 import { createSaver, loadSave, writeSave } from './save'
 import * as setup from './setup'
 import type { Attack } from './types'
+import * as upgrades from './upgrades'
 
 export type { EscapeStatus, EventImpact } from './queries'
 export { escapeFails } from './queries'
@@ -48,10 +49,12 @@ export function initStore() {
 // Queries
 
 export const currentCity = bind(q.currentCity)
+export const tileDef = bind(q.tileDef)
 export const garrisonPool = bind(q.garrisonPool)
 export const battleModifier = bind(q.battleModifier)
 export const garrisonPicks = bind(q.garrisonPicks)
 export const pickedCount = bind(q.pickedCount)
+export const pickedCopies = bind(q.pickedCopies)
 export const canPickUnit = bind(q.canPickUnit)
 export const canStartCity = bind(q.canStartCity)
 export const totalDays = bind(q.totalDays)
@@ -116,6 +119,8 @@ export const selectTileDef = bind(setup.selectTileDef)
 export const placeTile = bind(setup.placeTile)
 export const removeTile = bind(setup.removeTile)
 export const toggleUnit = bind(setup.toggleUnit)
+export const pickUnit = bind(setup.pickUnit)
+export const unpickUnit = bind(setup.unpickUnit)
 export const startCity = bind(setup.startCity)
 
 // Battle
@@ -144,5 +149,11 @@ export const cancelPendingCard = bind(draft.cancelPendingCard)
 // Campaign
 
 export const nextCity = bind(flow.nextCity)
+export const shopOffers = bind(upgrades.shopOffers)
+export const shopPrice = bind(upgrades.shopPrice)
+export const isInCart = bind(upgrades.isInCart)
+export const goldAfterCart = bind(upgrades.goldAfterCart)
+export const canAddToCart = bind(upgrades.canAddToCart)
+export const toggleCartUpgrade = bind(upgrades.toggleCartUpgrade)
 /** Takes no arguments so it can be used as a click handler. */
 export const restart = () => flow.restart(game)
