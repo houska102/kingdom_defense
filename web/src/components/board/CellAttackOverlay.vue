@@ -53,7 +53,11 @@ const reduction = computed(() => (state.phase !== 'setup' ? cityReduction(props.
 </template>
 
 <style lang="scss" scoped>
+@use 'sass:color';
 @use '@/styles/variables' as *;
+
+/* See-through badges, the attacking horde is drawn on the canvas underneath. */
+$badge-alpha: 0.45;
 
 /* Covers the cell so the badges sit in its corners, clicks still reach the cell. */
 .overlay {
@@ -79,14 +83,15 @@ const reduction = computed(() => (state.phase !== 'setup' ? cityReduction(props.
 .attack-badge {
   padding: 2px 6px;
   border-radius: 4px;
-  background: $color-attack;
+  background: color.change($color-attack, $alpha: $badge-alpha);
   font-size: 12px;
   font-weight: 700;
   text-align: right;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
 
   &.merged {
-    background: $color-danger;
-    box-shadow: 0 0 8px $color-danger;
+    background: color.change($color-danger, $alpha: $badge-alpha);
+    box-shadow: 0 0 8px color.change($color-danger, $alpha: $badge-alpha);
   }
 
   &.incoming {
@@ -134,8 +139,9 @@ const reduction = computed(() => (state.phase !== 'setup' ? cityReduction(props.
   left: 6px;
   padding: 2px 6px;
   border-radius: 4px;
-  background: $color-health;
-  color: $color-bg;
+  background: color.change($color-health, $alpha: $badge-alpha);
+  color: $color-text;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 90%);
   font-size: 11px;
   font-weight: 700;
 }

@@ -1,16 +1,33 @@
-import type { Graphics } from 'pixi.js'
+import { BlurFilter, type Graphics } from 'pixi.js'
 import { WALL_JOINING_IDS } from '@/game/cityLayout'
-import type { Direction } from '@/game/types'
+import type { Direction, EnemyFaction } from '@/game/types'
 import {
   FRAME_CELLS,
+  sceneClusters,
   sceneDirection,
   sceneGrid,
+  sceneHorde,
   sceneRoads,
   sceneSize,
   sceneTiles,
+  sceneTime,
   type GateAxis,
   type SceneTile,
 } from './cityScene'
+import {
+  DOT_RADIUS,
+  HOP_HEIGHT,
+  RETREAT_TICKS,
+  clusterDots,
+  clusterProgress,
+  fogLayout,
+  hop,
+  landed,
+  pathPoint,
+  press,
+  staggered,
+} from './horde'
+import { WALL_SIZES, tileLift, wallArm, type WallSize } from './footprint'
 import { terrainLayout, type Crop, type Rect, type Rock } from './terrain'
 
 const GRASS = 0x3d5a32
@@ -30,9 +47,6 @@ interface Cell {
   y: (v: number) => number
   s: number
 }
-
-/** Buildings sit above the cell centre, the stats overlay covers the bottom of the cell. */
-const BUILDING_LIFT = 0.14
 
 /** Size of one cell in pixels, the terrain frame takes `FRAME_CELLS` on every side. */
 const cellSize = () => sceneSize() / (sceneGrid() + 2 * FRAME_CELLS)
@@ -188,8 +202,7 @@ export function drawTiles(g: Graphics) {
   for (const tile of sceneTiles()) {
     const isWall = tile.defId in WALL_STYLES
     const fortified = WALL_JOINING_IDS.has(tile.defId)
-    // Wall-joined tiles stay centred so their wall arms meet the neighbours'.
-    const c = cellAt(tile.cell, isWall || fortified ? 0 : BUILDING_LIFT)
+    const c = cellAt(tile.cell, tileLift(tile.defId))
     if (tile.ruined) drawRubble(g, c, tile.cell)
     else if (isWall) drawWall(g, c, tile)
     else {
@@ -200,11 +213,146 @@ export function drawTiles(g: Graphics) {
   }
 }
 
+/** Attacking dots, bright so they stand out against the tiles. */
+const HORDE_COLORS: Record<EnemyFaction, number> = {
+  undead: 0xb8c4a8,
+  demons: 0xc0392b,
+  orcs: 0x5f8f2f,
+}
+/** The horde mass, dark and muted. */
+const FOG_COLORS: Record<EnemyFaction, number> = {
+  undead: 0x7d8a78,
+  demons: 0x6b1d1d,
+  orcs: 0x2e3f1e,
+}
+/** Blur of the fog edge and body blotches, in cells. */
+const FOG_BLUR = 0.04
+const BODY_RADIUS = 0.06
+/** How far a body blotch mills around its spot, in cells. */
+const BODY_MILL = 0.015
+/** Rim swells sit on sixteenth-cell sub-squares, so they only nudge into the gap to the tiles. */
+const FOG_LUMP = 0.036
+const FOG_LUMP_SWELL = 0.008
+const FOG_PERIOD_MS = 900
+/** Full radius of a lump growing over a sub-square as the fog spreads, about its half diagonal. */
+const FOG_GROW = 0.045
+/** How far a landed dot shuffles sideways along its target, in cells. */
+const SHUFFLE = 0.012
+const FADE_IN_MS = 300
+
+/** One horde dot at board position (`x`, `y`), outlined so it reads on any ground. */
+function hordeDot(
+  g: Graphics,
+  s: number,
+  x: number,
+  y: number,
+  color: number,
+  alpha = 1,
+  scale = 1,
+) {
+  g.circle(x * s, y * s, DOT_RADIUS * scale * s)
+    .fill({ color, alpha })
+    .stroke({ width: Math.max(1, s * 0.01), color: OUTLINE, alpha })
+}
+
+/** Softens the fog edge. Made once per layer, only its strength follows the cell size. */
+function fogBlur(g: Graphics, s: number) {
+  let blur = g.filters?.[0]
+  if (!(blur instanceof BlurFilter)) {
+    blur = new BlurFilter()
+    g.filters = [blur]
+  }
+  ;(blur as BlurFilter).strength = FOG_BLUR * s
+}
+
+/**
+ * The enemy horde: a solid mass over the approach and every open cell it can reach, with a
+ * wobbling rim. Drawn above the clusters, so they only show once they leave it.
+ * Redraws every frame while visible.
+ */
+export function drawHorde(g: Graphics) {
+  // CanvasEngine only tracks the signals read on the first run, so read them all before returning.
+  const time = sceneTime()
+  const horde = sceneHorde()
+  const grid = sceneGrid()
+  const direction = sceneDirection()
+  const s = cellSize()
+  if (!horde.visible || !s) return
+  detachLayout(g)
+  fogBlur(g, s)
+  const color = FOG_COLORS[horde.faction]
+  const reach = (square: number) => {
+    const times = horde.spread[square]
+    if (!times) return 1
+    return Math.min(1, Math.max(0, (time.real - times[0]) / (times[1] - times[0])))
+  }
+  const fog = fogLayout(grid, direction, horde.openCells, horde.footprints, reach)
+  for (const r of fog.rects) {
+    g.rect(r.x1 * s, r.y1 * s, (r.x2 - r.x1) * s, (r.y2 - r.y1) * s).fill(color)
+  }
+  for (const lump of fog.lumps) {
+    const swell = Math.sin(time.real / FOG_PERIOD_MS + lump.phase * Math.PI * 2)
+    const radius = lump.grow < 1 ? FOG_GROW * lump.grow : FOG_LUMP + FOG_LUMP_SWELL * swell
+    g.circle(lump.x * s, lump.y * s, radius * s).fill(color)
+  }
+  const dark = shade(color, 0.6)
+  const light = shade(color, 1.35)
+  for (const body of fog.bodies) {
+    const turn = time.real / FOG_PERIOD_MS + body.phase * Math.PI * 2
+    g.circle(
+      (body.x + Math.cos(turn) * BODY_MILL) * s,
+      (body.y + Math.sin(turn * 1.3) * BODY_MILL) * s,
+      BODY_RADIUS * body.grow * s,
+    ).fill(body.phase < 0.5 ? dark : light)
+  }
+}
+
+/** One cluster of dots per attack, running at its tile. Redraws every frame. */
+export function drawClusters(g: Graphics) {
+  // CanvasEngine only tracks the signals read on the first run, so read them all before returning.
+  const time = sceneTime()
+  const horde = sceneHorde()
+  const clusters = sceneClusters()
+  const s = cellSize()
+  if (!horde.visible || !clusters.length || !s) return
+  detachLayout(g)
+  const wobble = (seed: number, period: number, amount: number) =>
+    Math.sin(time.real / period + seed) * amount
+  const clusterColor = shade(HORDE_COLORS[horde.faction], 1.25)
+  for (const cluster of clusters) {
+    const { start, spots } = cluster
+    const t = clusterProgress(cluster, time.battle)
+    const retreat =
+      cluster.retreatStart === undefined ? 0 : (time.battle - cluster.retreatStart) / RETREAT_TICKS
+    const alpha =
+      Math.min(1, (time.real - cluster.shownAt) / FADE_IN_MS) *
+      Math.min(1, Math.max(0, (1 - retreat) / 0.4))
+    clusterDots(cluster.seed, cluster.size).forEach((d, i) => {
+      const progress = staggered(t, d.lag)
+      const spot = spots[i % spots.length]
+      const at = pathPoint([{ x: start.x + d.x, y: start.y + d.y }, spot], progress)
+      // Landed dots shove into the wall along its normal and shuffle along it.
+      const push = press(progress, time.battle, d.phase)
+      const shuffle = landed(progress) * wobble(d.phase * 20, 700, SHUFFLE)
+      const x = at.x - spot.normal.x * push - spot.normal.y * shuffle + wobble(i * 1.3, 400, 0.008)
+      const y = at.y - spot.normal.y * push + spot.normal.x * shuffle + wobble(i * 1.9, 460, 0.008)
+      // Seen from above, a hop lifts the dot up the screen and leaves its shadow on the ground.
+      const lift = hop(progress, time.battle, d.phase)
+      const air = lift / HOP_HEIGHT
+      if (lift > 0) {
+        g.circle((x + 0.01) * s, (y + 0.01) * s, DOT_RADIUS * (1 - 0.3 * air) * s).fill({
+          color: 0x000000,
+          alpha: 0.35 * alpha,
+        })
+      }
+      hordeDot(g, s, x, y - lift, clusterColor, alpha, 1 + 0.25 * air)
+    })
+  }
+}
+
 type TileDrawer = (g: Graphics, c: Cell, tile: SceneTile) => void
 
-interface WallStyle {
-  thickness: number
-  post: number
+interface WallStyle extends WallSize {
   fill: number
   edge: number
   stakes?: boolean
@@ -212,26 +360,10 @@ interface WallStyle {
 }
 
 const WALL_STYLES: Record<string, WallStyle> = {
-  wall: { thickness: 0.26, post: 0.36, fill: STONE, edge: 0x5d5d5d },
-  bastion: { thickness: 0.36, post: 0.5, fill: 0x8c8577, edge: 0x4e4a42 },
-  stockade: { thickness: 0.22, post: 0.3, fill: 0x8b5a2b, edge: 0x5c3a1a, stakes: true },
-  lastBastion: { thickness: 0.36, post: 0.5, fill: 0x55555f, edge: 0x2e2e36, banner: true },
-}
-
-/** Rect from the cell centre to the edge on `side`, `t` wide. */
-function wallArm(side: Direction, t: number): [number, number, number, number] {
-  const a = 0.5 - t / 2
-  const b = 0.5 + t / 2
-  switch (side) {
-    case 'north':
-      return [a, 0, b, 0.5]
-    case 'south':
-      return [a, 0.5, b, 1]
-    case 'west':
-      return [0, a, 0.5, b]
-    case 'east':
-      return [0.5, a, 1, b]
-  }
+  wall: { ...WALL_SIZES.wall, fill: STONE, edge: 0x5d5d5d },
+  bastion: { ...WALL_SIZES.bastion, fill: 0x8c8577, edge: 0x4e4a42 },
+  stockade: { ...WALL_SIZES.stockade, fill: 0x8b5a2b, edge: 0x5c3a1a, stakes: true },
+  lastBastion: { ...WALL_SIZES.lastBastion, fill: 0x55555f, edge: 0x2e2e36, banner: true },
 }
 
 function drawWallArms(g: Graphics, c: Cell, links: Direction[], style: WallStyle) {

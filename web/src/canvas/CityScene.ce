@@ -3,8 +3,17 @@
   <Graphics draw={drawTerrain} />
   <Graphics draw={drawRoads} />
   <Graphics draw={drawTiles} />
+  <Graphics draw={drawClusters} />
+  <Graphics draw={drawHorde} />
 </Canvas>
 
 <script>
-import { drawGround, drawRoads, drawTerrain, drawTiles } from './drawTiles'
+import {
+  drawClusters,
+  drawGround,
+  drawHorde,
+  drawRoads,
+  drawTerrain,
+  drawTiles,
+} from './drawTiles'
 </script>

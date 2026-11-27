@@ -11,18 +11,9 @@ import {
   state,
   tileAt,
 } from '@/game/store'
-import type { Direction } from '@/game/types'
 import CaravanBadge from '@/components/caravan/CaravanBadge.vue'
 import StatBar from '@/components/shared/StatBar.vue'
 import CellAttackOverlay from './CellAttackOverlay.vue'
-
-const FRONT_MARKER = 5
-const MARKER_OFFSETS: Record<Direction, string> = {
-  north: `0 ${FRONT_MARKER}px`,
-  south: `0 -${FRONT_MARKER}px`,
-  west: `${FRONT_MARKER}px 0`,
-  east: `-${FRONT_MARKER}px 0`,
-}
 
 const props = defineProps<{ cell: number; active: boolean }>()
 
@@ -35,11 +26,6 @@ const escapeBlocked = computed(() =>
   tile.value?.escaping ? escapeFails(escapeStatus(tile.value)) : null,
 )
 const dense = computed(() => state.gridSize >= 5)
-
-const frontMarkerShadow = computed(() => {
-  if (exposed.value.length === 0) return undefined
-  return exposed.value.map((side) => `inset ${MARKER_OFFSETS[side]} 0 var(--marker)`).join(', ')
-})
 
 const title = computed(
   () =>
@@ -63,7 +49,6 @@ const title = computed(
       prebuilt: tile?.prebuilt,
       dense,
     }"
-    :style="{ boxShadow: frontMarkerShadow }"
     :title="title"
   >
     <template v-if="tile">
@@ -88,8 +73,6 @@ const title = computed(
 @use '@/styles/variables' as *;
 
 .cell {
-  --marker: #{$color-attack};
-
   position: relative;
   aspect-ratio: 1;
   min-width: 0;

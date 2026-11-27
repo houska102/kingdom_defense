@@ -111,11 +111,11 @@ Attack direction:
     - stays the same for the whole city
 - lane = column (north/south) or row (east/west)
 - rank = how many standing tiles are between the tile and the enemy edge in its lane
-    - rank 0 = front line, marked red on the enemy side of the tile
+    - rank 0 = front line, the horde presses up against it
     - empty cells and destroyed tiles dont count, gaps dont protect anything
 - open flanks: the enemy can walk through empty / destroyed cells connected to its edge
     - any tile next to such a cell is exposed from that side and counts as front line (rank 0)
-    - the red marker shows on every exposed side of the tile
+    - the horde fog flows into those cells and up against every exposed side of the tile
     - holes fully enclosed by standing tiles dont expose anything
 - attacks hit a random front line tile first, once every front line tile is already under attack the next goes to rank 1, then rank 2...
     - attacks on deeper ranks (rank 1+) are half strength (rounded up), marked with ½

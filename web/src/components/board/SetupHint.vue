@@ -18,8 +18,8 @@ const hasPrebuilt = computed(() => state.tiles.some((t) => t.prebuilt))
 <template>
   <p class="hint">
     Place the Keep and pick {{ garrisonPicks() }} garrison units to begin. Losing the Keep loses the
-    city. The enemy attacks from the {{ state.attackDirection }}: tiles marked red on that side are
-    the front line and get hit first, and the attacks push deeper as they fall.
+    city. The enemy attacks from the {{ state.attackDirection }}: tiles on that side are the front
+    line and get hit first, and the attacks push deeper as they fall.
     <template v-if="hasPrebuilt">
       Some buildings are already standing from earlier fighting and cannot be moved.
     </template>

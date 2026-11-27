@@ -57,7 +57,21 @@ const CLIFF_FACE = 0.12
 const CLIFF_SHADOW = 0.1
 const CROPS: Crop[] = ['wheat', 'green', 'fallow']
 
-function seededRandom(seed: number) {
+/** Rotates a point laid out for a northern attack onto `direction`, on a board `size` units wide. */
+export function rotatePoint(x: number, y: number, size: number, direction: Direction): Point {
+  switch (direction) {
+    case 'north':
+      return { x, y }
+    case 'east':
+      return { x: size - y, y: x }
+    case 'south':
+      return { x: size - x, y: size - y }
+    case 'west':
+      return { x: y, y: size - x }
+  }
+}
+
+export function seededRandom(seed: number) {
   let n = seed * 9301 + 49297
   return () => {
     n = (n * 9301 + 49297) % 233280
@@ -76,18 +90,7 @@ export function terrainLayout(gridSize: number, direction: Direction): Terrain {
   const far = f + gridSize
   const rand = seededRandom(gridSize)
 
-  const point = (x: number, y: number): Point => {
-    switch (direction) {
-      case 'north':
-        return { x, y }
-      case 'east':
-        return { x: size - y, y: x }
-      case 'south':
-        return { x: size - x, y: size - y }
-      case 'west':
-        return { x: y, y: size - x }
-    }
-  }
+  const point = (x: number, y: number) => rotatePoint(x, y, size, direction)
   const rect = (x1: number, y1: number, x2: number, y2: number): Rect => {
     const a = point(x1, y1)
     const b = point(x2, y2)
