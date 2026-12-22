@@ -7,6 +7,7 @@ import type { Attack, Tile } from '@/game/types'
 const props = defineProps<{ attack: Attack; tile: Tile }>()
 const defenders = computed(() => unitsOnAttack(props.attack.id))
 const reduction = computed(() => cityReduction(props.tile))
+const enemies = computed(() => props.attack.raid?.enemies.filter((e) => e.hp > 0).length)
 </script>
 
 <template>
@@ -21,11 +22,11 @@ const reduction = computed(() => cityReduction(props.tile))
       <template v-if="attack.deep"> ½</template>
     </span>
     <span
-      v-if="attack.status === 'fighting'"
-      class="ticks"
-      :title="`Fight ${attack.elapsed}/${attack.duration} ticks`"
+      v-if="attack.status === 'fighting' && enemies !== undefined"
+      class="enemies"
+      :title="`${enemies} enemy ${enemies === 1 ? 'squad' : 'squads'} remaining`"
     >
-      {{ attack.elapsed }}/{{ attack.duration }}
+      {{ enemies }} left
     </span>
     <span v-else-if="reduction" class="reduction">−{{ reduction }} defense</span>
     <span
@@ -58,7 +59,7 @@ const reduction = computed(() => cityReduction(props.tile))
   align-items: flex-end;
 }
 .attack,
-.ticks,
+.enemies,
 .defenders {
   border: 1px solid #99764c;
   padding: 0 4%;
@@ -86,7 +87,7 @@ const reduction = computed(() => cityReduction(props.tile))
     display: none;
   }
   .attack,
-  .ticks {
+  .enemies {
     padding: 0 2%;
   }
 }

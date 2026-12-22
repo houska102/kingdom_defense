@@ -5,6 +5,7 @@ import DesktopGame from '@/components/desktop/DesktopGame.vue'
 import MobileGame from '@/components/mobile/MobileGame.vue'
 import AttackPanel from '@/components/panels/AttackPanel.vue'
 import { useBoardInteraction } from '@/composables/useBoardInteraction'
+import { generateField } from '@/game/battlefield'
 import { ALL_TILE_DEFS, ENEMY_FACTIONS, GRID_SIZES, UNIT_DEFS } from '@/game/data'
 import { createUnit } from '@/game/entities'
 import { placeTile, restart, state, tileAt } from '@/game/store'
@@ -41,7 +42,7 @@ describe('concept art and battlefield views', () => {
 
   it('shows passive effects directly on garrison cards during setup and battle', async () => {
     restart()
-    const effect = '>Enemy attack -1 when defending</span>'
+    const effect = '>+1 damage per shot</span>'
     expect(await renderToString(h(DesktopGame))).toContain(effect)
     state.units = [createUnit(state, UNIT_DEFS.archers)]
     state.phase = 'battle'
@@ -106,6 +107,7 @@ describe('concept art and battlefield views', () => {
     syncScene(state)
     state.phase = 'battle'
     state.tiles[2].health = 0
+    for (const tile of state.tiles) tile.field = generateField(tile, 42)
     state.attacks = [1, 5].map((cell) => ({
       id: `attack-${cell}`,
       tileId: tileAt(cell)!.id,

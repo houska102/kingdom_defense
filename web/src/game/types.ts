@@ -25,8 +25,8 @@ export type TilePassive =
   | { kind: 'bombard'; amount: number; every: number }
   /** Every `every` ticks, adds a `unitDefId` from `SUMMON_DEFS` while fewer than `max` are alive. */
   | { kind: 'summonUnit'; unitDefId: string; every: number; max: number }
-  /** Fights on adjacent tiles last `ticks` ticks. */
-  | { kind: 'adjacentFightTicks'; ticks: number }
+  /** Extra warning before raiders move on adjacent tiles. */
+  | { kind: 'warning'; ticks: number }
   /** While standing, recruit cards add `amount` extra units. */
   | { kind: 'recruitBonus'; amount: number }
   /** In cities invaded by `faction`, attacks on adjacent tiles are `amount` weaker. */
@@ -92,7 +92,7 @@ export type EnemyPassive =
   | { kind: 'overpower'; amount: number }
   /** +`amount` attack to every other attack in the city while it lasts. */
   | { kind: 'warDrums'; amount: number }
-  /** The fight lasts `ticks` longer. */
+  /** Raiders take extra time to start moving. */
   | { kind: 'shambling'; ticks: number }
   /** Events on its attack are `amount` (0-1) less likely to be good. */
   | { kind: 'darkPrayers'; amount: number }
@@ -128,6 +128,8 @@ export interface UnitDef {
   strength: number
   health: number
   endurance: number
+  /** Arrows/bolts supplied at deployment, for this raid only. */
+  ammo?: number
   description: string
   passive?: UnitPassive
   /** Can be trained at most once per campaign. */
@@ -151,12 +153,60 @@ export interface UpgradeDef {
   garrisonPicks?: number
 }
 
+export interface Battlefield {
+  seed: number
+  wall: boolean
+  entry: number
+  objective: number
+  blocked: number[]
+  road: number[]
+}
+
+export interface Defender {
+  cell: number
+  soldiers: number
+  ammo?: number
+  retreating: boolean
+  /** A half point of rampart protection carried to the next blow. */
+  halfHit?: boolean
+}
+
+export interface Raider {
+  id: number
+  cell: number
+  soldiers: number
+  hp: number
+  power: number
+}
+
+export interface Ladder {
+  top: number
+  cell: number
+  carrier?: number
+  climber?: number
+  raised: boolean
+}
+
+export interface Raid {
+  step: number
+  delay: number
+  nextId: number
+  /** Total attack committed, including raiders already killed or gone. */
+  committed: number
+  blocked: number
+  defenders: Record<string, Defender>
+  enemies: Raider[]
+  ladders: Ladder[]
+  shots: { from: number; to: number; soldiers: number }[]
+}
+
 export interface Tile {
   id: string
   def: TileDef
   cell: number
   health: number
   bonusDefense: number
+  field?: Battlefield
   /** Placed by the city config, cannot be removed during setup. */
   prebuilt?: boolean
   /** Gold stored by `goldHoard` passives. */
@@ -208,8 +258,9 @@ export interface Attack {
   /** Targets a tile behind the front line, so it hits at reduced strength. */
   deep?: boolean
   status: AttackStatus
-  /** Ticks the fight lasts. */
-  duration: number
+  /** Only present on old saves, until converted to a raid. */
+  duration?: number
+  raid?: Raid
   /** Fight ticks already dealt. */
   elapsed: number
   /** Rolled when the fight starts, applies to every tick of it. */
@@ -249,6 +300,7 @@ export interface Card {
 export type Direction = 'north' | 'east' | 'south' | 'west'
 
 export type EventEffect =
+  | { kind: 'ladder' }
   | { kind: 'attackDelta'; amount: number }
   | { kind: 'attackMultiplier'; factor: number }
   | { kind: 'defenseDelta'; amount: number }

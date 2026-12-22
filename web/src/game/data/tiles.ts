@@ -173,8 +173,8 @@ export const UNLOCKABLE_TILES: TileDef[] = [
     name: 'Signal Beacon',
     defense: 0,
     health: 3,
-    passives: [{ kind: 'adjacentFightTicks', ticks: 3 }],
-    description: 'Fights on adjacent tiles last 3 ticks instead of 4.',
+    passives: [{ kind: 'warning', ticks: 1 }],
+    description: 'Delays the enemy advance on adjacent tiles by 1 tick.',
   },
 ]
 

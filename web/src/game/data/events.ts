@@ -7,7 +7,7 @@ export const EVENT_DEFS: GameEvent[] = [
     title: 'Siege Ladders',
     text: 'Ladders slam against the stone. Dozens more raiders scramble up before the defenders can push them off.',
     good: false,
-    effect: { kind: 'attackDelta', amount: 3 },
+    effect: { kind: 'ladder' },
   },
   {
     id: 'berserker-charge',

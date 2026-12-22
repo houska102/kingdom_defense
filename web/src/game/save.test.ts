@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { generateField } from './battlefield'
 import { newCampaign } from './campaign'
 import { ALL_TILE_DEFS, ENEMY_DEFS, EVENT_DEFS, UNIT_DEFS } from './data'
 import { createTile, createUnit } from './entities'
+import { createGame } from './game'
+import { prepareRaid } from './queries'
 import { createRng } from './rng'
 import { createSaver, loadSave, parseSave, SAVE_VERSION, writeSave } from './save'
 import { loadState, saveState } from './serialize'
@@ -14,6 +17,7 @@ function battleState(): GameState {
   const state = newCampaign(createRng(7))
   state.phase = 'battle'
   state.tiles.push(createTile(state, ALL_TILE_DEFS.wall, 5))
+  state.tiles[0].field = generateField(state.tiles[0], 3)
   state.units.push(createUnit(state, UNIT_DEFS.militia))
   state.attacks.push({
     id: 'attack-1',
@@ -21,12 +25,13 @@ function battleState(): GameState {
     strength: 6,
     merged: 0,
     status: 'fighting',
-    duration: 4,
     elapsed: 1,
     tileDamageDealt: 1,
     enemy: ENEMY_DEFS[0],
     event: EVENT_DEFS[0],
   })
+  state.assignments['attack-1'] = [state.units[0].id]
+  prepareRaid(createGame(3, state), state.attacks[0])
   state.pendingEvents.push({ attackId: 'attack-1', event: EVENT_DEFS[0] })
   state.draft.push({
     id: 'card-1',
@@ -124,6 +129,25 @@ describe('save', () => {
     delete v12State.mercenariesHired
     const v12 = JSON.parse(JSON.stringify({ version: 12, seed: 3, state: v12State }))
     expect(parseSave(v12)).toEqual({ state, seed: 3 })
+  })
+
+  it('migrates a v13 battle without replaying the elapsed half or dropping orders', () => {
+    const state = saveState(battleState())
+    delete state.tiles[0].field
+    const attack = state.attacks[0]
+    delete attack.raid
+    delete attack.eventId
+    delete attack.enemyId
+    attack.duration = 4
+    attack.elapsed = 2
+    const loaded = parseSave({ version: 13, seed: 3, state })!.state
+    const live = loaded.attacks[0]
+    expect(loaded.tiles[0].field?.wall).toBe(true)
+    expect(live.raid?.defenders[loaded.units[0].id]).toBeDefined()
+    expect(live.tileDamageDealt).toBe(1)
+    expect(live.raid!.enemies.length - (3 - live.raid!.blocked)).toBe(2)
+    expect(loaded.pendingEvents).toHaveLength(1)
+    expect(live.duration).toBeUndefined()
   })
 
   it('loads tiles and units with the bought upgrades applied', () => {

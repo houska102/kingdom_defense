@@ -61,7 +61,7 @@ export function passiveTotal(tiles: Tile[], kind: AmountPassiveKind): number {
 export function describeUnitPassive(passive: UnitPassive): string {
   switch (passive.kind) {
     case 'attackReduction':
-      return `Enemy attack -${passive.amount} when defending`
+      return `+${passive.amount} damage per shot`
     case 'enduranceRegen':
       return `+${passive.amount} endurance after fighting`
     case 'spearWall':

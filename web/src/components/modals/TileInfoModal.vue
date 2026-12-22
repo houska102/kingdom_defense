@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, watch } from 'vue'
 import { tileArt } from '@/canvas/art'
+import BattleMap from '@/components/board/BattleMap.vue'
 import TileExtras from '@/components/board/TileExtras.vue'
 import TileInfo from '@/components/board/TileInfo.vue'
 import AppModal from '@/components/shared/AppModal.vue'
-import { tileById } from '@/game/store'
+import { currentEvent, currentNotice, tileById } from '@/game/store'
 
 const props = defineProps<{ tileId: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -18,7 +19,10 @@ watch(tile, (current) => {
 
 <template>
   <AppModal v-if="tile" :title="tile.def.name" @close="emit('close')">
-    <img :src="tileArt(tile.health ? tile.def.id : 'ruin')" alt="" />
+    <div v-if="tile.field && tile.health > 0" class="preview">
+      <BattleMap v-if="!currentEvent() && !currentNotice()" :key="tile.id" :tile="tile" />
+    </div>
+    <img v-else :src="tileArt(tile.health ? tile.def.id : 'ruin')" alt="" />
     <TileInfo :tile="tile">
       <TileExtras :tile="tile" />
     </TileInfo>
@@ -26,6 +30,13 @@ watch(tile, (current) => {
 </template>
 
 <style scoped>
+.preview {
+  aspect-ratio: 4 / 3;
+  margin-bottom: 16px;
+  outline: 1px solid #957345;
+  box-shadow: 0 4px 12px #0007;
+}
+
 img {
   display: block;
   width: 108px;

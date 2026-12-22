@@ -107,7 +107,7 @@ describe('eventModifiers', () => {
   const attack = attacks(1)[0]
 
   it.each([
-    ['siege-ladders', 12],
+    ['siege-ladders', 9],
     ['berserker-charge', 14],
     ['commander-slain', 4],
     ['mud-and-rain', 6],

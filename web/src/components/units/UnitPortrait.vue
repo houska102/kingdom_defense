@@ -10,6 +10,7 @@ const props = defineProps<{
   def: UnitDef
   interactive: boolean
   unit?: Unit
+  ammo?: number
   damage?: UnitDamage
   rushed?: boolean
 }>()
@@ -46,6 +47,10 @@ const stats = computed(() => {
       <span class="strength">
         Strength {{ def.strength }}
         <strong v-if="rushed" title="Rushed in, half strength">½</strong>
+        <template v-if="def.ammo !== undefined">
+          · Ammo {{ ammo ?? def.ammo }}/{{ def.ammo }}
+          <strong v-if="ammo === 0"> · Melee</strong>
+        </template>
       </span>
       <slot />
     </span>
@@ -195,22 +200,31 @@ const stats = computed(() => {
 }
 
 .portrait-card.detailed {
-  font-size: ui(12);
+  grid-template-columns: 4.5em minmax(0, 1fr);
+  font-size: 12px;
+  gap: 0.4em 0.75em;
 
-  &:disabled {
-    opacity: 0.55;
+  img {
+    grid-row: 1 / 3;
+    height: 5.5em;
+  }
+
+  .identity {
+    gap: 0.2em;
+  }
+
+  .meters {
+    grid-column: 2;
+    grid-row: 2;
+    gap: 0.5em;
   }
 
   .meter {
-    padding-right: 1em;
+    gap: 0.3em;
   }
 
   .pips {
-    flex: 0 1 auto;
-
-    span {
-      width: 1em;
-    }
+    min-width: 0;
   }
 }
 

@@ -1,4 +1,5 @@
 import { exposedSides } from './attacks'
+import { defaultPost, deploy } from './battlefield'
 import { battleTotal } from './battleEvents'
 import {
   cityConfig,
@@ -8,13 +9,13 @@ import {
   upkeepOf,
 } from './campaign'
 import { caravanGold as caravanGoldOf } from './caravan'
-import { resolveAttack, splitAbsorbed, type CombatResult, type StrengthContext } from './combat'
-import { ATTACK_TICKS, PREVENT_BATTLE_EVENT_COST } from './data'
-import { absorbCost, enemyAttackBonus, warDrumsFrom } from './enemies'
+import type { CombatResult } from './combat'
+import { PREVENT_BATTLE_EVENT_COST } from './data'
+import { enemyAttackBonus, enemyFightTicks, warDrumsFrom } from './enemies'
 import { isAdjacent, isEscape, passiveTotal, tilePassives } from './entities'
-import { eventModifiers } from './events'
 import type { Game } from './game'
-import { remainingPortion, ticksUntil } from './ticks'
+import { advanceRaid, copyRaid, createRaid, muster, raidRules, type RaidContext } from './raid'
+import { ticksUntil } from './ticks'
 import { defTables, upgradePicks } from './upgrades'
 import type {
   Attack,
@@ -134,13 +135,13 @@ export function cityReduction({ state }: Game, tile: Tile): number {
   return passiveTotal(neighbors, 'adjacentAttackReduction') + factionReduction
 }
 
-/** Ticks a fight on `tile` lasts, shortened by adjacent standing `adjacentFightTicks` tiles. */
-export function fightDuration({ state }: Game, tile: Tile): number {
+/** Adjacent beacons give a head start. Multiple beacons don't stack. */
+export function warningTicks({ state }: Game, tile: Tile): number {
   const ticks = state.tiles
     .filter((t) => t.health > 0 && isAdjacent(t.cell, tile.cell, state.gridSize))
-    .flatMap((t) => tilePassives(t, 'adjacentFightTicks'))
+    .flatMap((t) => tilePassives(t, 'warning'))
     .map((p) => p.ticks)
-  return Math.min(ATTACK_TICKS, ...ticks)
+  return Math.max(0, ...ticks)
 }
 
 /** Ticks until the tile's timed passive triggers again, undefined if it has none. */
@@ -179,8 +180,10 @@ export function canHireMercenary(g: Game): boolean {
 
 // Combat
 
-function combatContext(g: Game, tile: Tile, attack: Attack): StrengthContext {
+export function combatContext(g: Game, tile: Tile, attack: Attack): RaidContext {
   return {
+    cityReduction: cityReduction(g, tile),
+    delay: warningTicks(g, tile) + enemyFightTicks(attack.enemy),
     exposedSides: exposedSidesOf(g, tile).length,
     fallenUnits: g.state.fallenUnits,
     warDrums: warDrumsFrom(g.state.attacks, attack.id),
@@ -194,43 +197,63 @@ export function enemyBonus(g: Game, attack: Attack): number {
   return enemyAttackBonus(attack, unitsOnAttack(g, attack.id), combatContext(g, tile, attack))
 }
 
-/** Outcome of the whole fight with the current defenders, as if it dealt everything at once. */
-export function resolveFight(g: Game, attack: Attack, event?: GameEvent): CombatResult | undefined {
+/** Populate an incoming front, or add reinforcements without resetting ongoing combat. */
+export function prepareRaid(g: Game, attack: Attack) {
   const tile = tileById(g, attack.tileId)
-  if (!tile) return undefined
-  const outcome = event ? eventModifiers(event, attack) : { attack, mods: {} }
-  return resolveAttack(
-    outcome.attack,
-    tile,
-    unitsOnAttack(g, attack.id),
-    cityReduction(g, tile) + (attack.shelled ?? 0),
-    { ...outcome.mods, rushed: attack.rushed },
-    combatContext(g, tile, attack),
-  )
+  if (!tile?.field) return
+  const ctx = combatContext(g, tile, attack)
+  const raid = (attack.raid ??= createRaid(ctx.delay))
+  const units = unitsOnAttack(g, attack.id)
+  muster(raid, tile.field, raidRules(attack, tile, units, ctx))
+  for (const unit of units) {
+    if (raid.defenders[unit.id]) continue
+    const cell = defaultPost(tile, attack)
+    if (cell !== undefined) deploy(raid, unit, cell)
+  }
+  return raid
 }
 
-/** Whole-fight outcome for an attack with the current assignments and its event, if any. */
-export const previewAttack = (g: Game, attack: Attack) => resolveFight(g, attack, attack.event)
-
-/** Like `previewAttack`, but tile and unit damage only count the fight ticks still to come. */
-export function remainingPreview(
-  g: Game,
-  attack: Attack,
-  full = previewAttack(g, attack),
-): CombatResult | undefined {
-  if (!full) return undefined
-  const left = (total: number) => remainingPortion(total, attack.elapsed, attack.duration)
-  const cost = absorbCost(attack)
+/** Project this front in isolation. Other raids, future orders and timed buildings can change it. */
+export function resolveFight(g: Game, attack: Attack, event?: GameEvent): CombatResult | undefined {
+  const target = tileById(g, attack.tileId)
+  if (!target?.field) return undefined
+  const tile = { ...target }
+  const ctx = combatContext(g, target, attack)
+  const raid = attack.raid ? copyRaid(attack.raid) : createRaid(ctx.delay)
+  const sim = { ...attack, event, raid }
+  const original = unitsOnAttack(g, attack.id)
+  const units = original.map((u) => ({ ...u }))
+  const rules = raidRules(sim, tile, units, ctx)
+  const hits = new Map<string, number>()
+  let stopped = 0
+  // Bound speculative work in case a future passive introduces a stalemate.
+  for (let tick = 0; tick < 100 && tile.health; tick++) {
+    const alive = units.filter((u) => u.health > 0)
+    ctx.fallenUnits = g.state.fallenUnits + units.length - alive.length
+    const step = advanceRaid(sim, tile, alive, ctx)
+    stopped += step.stopped
+    for (const [id, count] of step.hits) hits.set(id, (hits.get(id) ?? 0) + count)
+    if (!raid.enemies.length) break
+  }
   return {
-    ...full,
-    tileDamage: left(full.tileDamage),
-    unitDamage: full.unitDamage.map((d) => {
-      const absorbed = left(d.absorbed)
-      const unit = unitById(g, d.unitId) ?? { endurance: 0, health: 0 }
-      return { unitId: d.unitId, absorbed, ...splitAbsorbed(absorbed, unit, cost) }
-    }),
+    attackId: attack.id,
+    tileId: tile.id,
+    incoming: rules.incoming,
+    reduction: rules.reduction,
+    effective: rules.power,
+    blockedByTile: raid.blocked - (attack.raid?.blocked ?? 0),
+    absorbedByGarrison: stopped,
+    tileDamage: target.health - tile.health,
+    unitDamage: units.map((u, i) => ({
+      unitId: u.id,
+      absorbed: hits.get(u.id) ?? 0,
+      enduranceLoss: original[i].endurance - u.endurance,
+      healthLoss: original[i].health - u.health,
+    })),
   }
 }
+
+export const remainingPreview = (g: Game, attack: Attack) => resolveFight(g, attack, attack.event)
 
 export const currentEvent = ({ state }: Game): TriggeredEvent | undefined =>
   state.pendingEvents[state.eventIndex]

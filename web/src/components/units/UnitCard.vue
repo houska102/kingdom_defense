@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { squadSize } from '@/game/battlefield'
 import { attackOfUnit, isRushed, remainingPreview, state, tileById } from '@/game/store'
 import type { Unit } from '@/game/types'
 import UnitPortrait from './UnitPortrait.vue'
@@ -14,14 +15,13 @@ const position = computed(() => {
   const column = String.fromCharCode(65 + (cell % state.gridSize))
   return `${column}${Math.floor(cell / state.gridSize) + 1}`
 })
-const ticksLeft = computed(() =>
-  attack.value?.status === 'fighting' ? attack.value.duration - attack.value.elapsed : undefined,
-)
+const defender = computed(() => attack.value?.raid?.defenders[props.unit.id])
+const soldiers = computed(() => defender.value?.soldiers ?? squadSize(props.unit.id))
 const details = computed(() =>
   [tile.value?.def.name, props.unit.def.description].filter(Boolean).join(' · '),
 )
 
-/** Damage this unit still takes from its fight with the current assignments. */
+/** Estimated losses with the current positions and assignments. */
 const damage = computed(() =>
   attack.value
     ? remainingPreview(attack.value)?.unitDamage.find((d) => d.unitId === props.unit.id)
@@ -36,23 +36,26 @@ const dies = computed(() => !!damage.value && damage.value.healthLoss >= props.u
     :unit="unit"
     :interactive="targeting"
     :damage="damage"
+    :ammo="defender?.ammo"
     :rushed="isRushed(unit.id)"
     :title="details"
     :aria-description="targeting ? undefined : details"
   >
+    <span>{{ soldiers }} {{ soldiers === 1 ? 'soldier' : 'soldiers' }}</span>
     <span v-if="attack" class="assigned">
-      {{ ticksLeft === undefined ? 'Defending' : 'Holding' }} {{ position }}
+      {{ attack.status === 'fighting' ? 'Locked' : 'Defending' }} · {{ position }}
       <template v-if="targeting">{{ tile?.def.name }}</template>
-      <template v-if="ticksLeft !== undefined">
-        · {{ ticksLeft }} {{ ticksLeft === 1 ? 'tick' : 'ticks' }}
-      </template>
+      <strong v-if="defender?.retreating"> · Falling back</strong>
     </span>
     <span v-else>Ready</span>
     <template #notes>
-      <span v-if="targeting && damage && damage.absorbed > 0" class="incoming">
-        −{{ damage.enduranceLoss }} END · −{{ damage.healthLoss }} HP
+      <span
+        v-if="targeting && damage && (damage.enduranceLoss || damage.healthLoss)"
+        class="incoming"
+      >
+        Forecast: −{{ damage.enduranceLoss }} END · −{{ damage.healthLoss }} HP
       </span>
-      <strong v-if="dies" class="dies">Will die!</strong>
+      <strong v-if="dies" class="dies">Lethal damage forecast</strong>
     </template>
   </UnitPortrait>
 </template>

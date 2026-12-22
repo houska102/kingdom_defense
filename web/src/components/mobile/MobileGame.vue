@@ -38,6 +38,10 @@ const {
   },
 })
 
+watch(defendAttack, (attack) => {
+  if (attack) infoPanel.value = null
+})
+
 watch(
   () => state.phase,
   (phase) => {
@@ -104,7 +108,12 @@ const infoButtons = computed(() =>
       @back="setupStep = 'build'"
     />
 
-    <DefendModal v-if="defendAttack" :attack="defendAttack" @close="defendAttackId = null" />
+    <DefendModal
+      v-if="defendAttack"
+      :attack="defendAttack"
+      @select="defendAttackId = $event"
+      @close="defendAttackId = null"
+    />
 
     <TileInfoModal v-if="infoTileId" :tile-id="infoTileId" @close="infoTileId = null" />
 

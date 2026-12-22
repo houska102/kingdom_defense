@@ -21,7 +21,7 @@ export function rollEnemy(faction: EnemyFaction, cityIndex: number, rng: Rng): E
   return rng.pick(enemiesOf(faction))
 }
 
-/** Extra ticks the enemy adds to its fight. */
+/** Extra warning before this enemy starts moving. */
 export const enemyFightTicks = (enemy: EnemyDef | undefined) =>
   enemy?.passive.kind === 'shambling' ? enemy.passive.ticks : 0
 
@@ -67,7 +67,7 @@ export function enemyAttackBonus(attack: Attack, units: Unit[], ctx: StrengthCon
 export function describeEnemyPassive(passive: EnemyPassive): string {
   switch (passive.kind) {
     case 'ignoreUnitReduction':
-      return 'Unit attack reduction ignored'
+      return 'Ignores bonus damage from ranged shots'
     case 'ravenous':
       return `Defenders lose ${passive.factor}x endurance/health per point absorbed`
     case 'incorporeal':
@@ -91,7 +91,7 @@ export function describeEnemyPassive(passive: EnemyPassive): string {
     case 'warDrums':
       return `+${passive.amount} attack to every other attack`
     case 'shambling':
-      return `Fight lasts ${passive.ticks} tick longer`
+      return `Starts moving ${passive.ticks} tick later`
     case 'darkPrayers':
       return `Events ${passive.amount * 100}% more likely bad`
     case 'savage':

@@ -26,6 +26,7 @@ export function attackGoodChance(base: number, attack: Attack, units: Unit[]): n
 
 const GOOD_EVENTS = EVENT_DEFS.filter((e) => e.good)
 const BAD_EVENTS = EVENT_DEFS.filter((e) => !e.good)
+const OPEN_GROUND_EVENTS = BAD_EVENTS.filter((e) => e.effect.kind !== 'ladder')
 
 /**
  * Each attack has `chance` to trigger an event, which is good with probability `goodChance`.
@@ -40,7 +41,12 @@ export function rollEvents(
   return attacks.flatMap((attack) => {
     if (rng.next() >= chance) return []
     const good = typeof goodChance === 'function' ? goodChance(attack) : goodChance
-    const pool = rng.next() < good ? GOOD_EVENTS : BAD_EVENTS
+    const pool =
+      rng.next() < good
+        ? GOOD_EVENTS
+        : attack.raid?.ladders.length
+          ? BAD_EVENTS
+          : OPEN_GROUND_EVENTS
     return [{ attackId: attack.id, event: rng.pick(pool) }]
   })
 }
@@ -54,6 +60,8 @@ export interface EventOutcome {
 export function eventModifiers(event: GameEvent, attack: Attack): EventOutcome {
   const effect = event.effect
   switch (effect.kind) {
+    case 'ladder':
+      return { attack, mods: {} }
     case 'attackDelta':
       return {
         attack: { ...attack, strength: Math.max(0, attack.strength + effect.amount) },
@@ -77,6 +85,8 @@ export function eventModifiers(event: GameEvent, attack: Attack): EventOutcome {
 export function describeEffect(event: GameEvent): string {
   const effect = event.effect
   switch (effect.kind) {
+    case 'ladder':
+      return 'One extra assault ladder'
     case 'attackDelta':
       return `Attack ${effect.amount > 0 ? '+' : ''}${effect.amount}`
     case 'attackMultiplier':

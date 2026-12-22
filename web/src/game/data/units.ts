@@ -29,11 +29,12 @@ export const UNIT_DEFS: Record<string, UnitDef> = {
   archers: {
     id: 'archers',
     name: 'Archers',
+    ammo: 4,
     strength: 2,
     health: 2,
     endurance: 2,
     passive: { kind: 'attackReduction', amount: 1 },
-    description: 'The attack they defend is 1 weaker.',
+    description: '4 arrows. +1 damage per shot, then melee.',
   },
   veterans: {
     id: 'veterans',
@@ -60,11 +61,12 @@ export const UNLOCKABLE_UNITS: UnitDef[] = [
   {
     id: 'crossbowmen',
     name: 'Crossbowmen',
+    ammo: 3,
     strength: 3,
     health: 2,
     endurance: 2,
     passive: { kind: 'attackReduction', amount: 2 },
-    description: 'The attack they defend is 2 weaker.',
+    description: '3 bolts. +2 damage per shot, then melee.',
   },
   {
     id: 'paladins',
@@ -77,11 +79,12 @@ export const UNLOCKABLE_UNITS: UnitDef[] = [
   {
     id: 'longbowmen',
     name: 'Longbowmen',
+    ammo: 5,
     strength: 2,
     health: 3,
     endurance: 3,
     passive: { kind: 'attackReduction', amount: 1 },
-    description: 'The attack they defend is 1 weaker. Hardier than archers.',
+    description: '5 long-range arrows. +1 damage per shot, then melee.',
   },
   {
     id: 'wardens',

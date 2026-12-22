@@ -183,8 +183,6 @@ export interface SpawnContext {
   makeId: () => string
   direction: Direction
   gridSize: number
-  /** Ticks a new fight lasts. */
-  duration: number
   bonus?: number
   /** Enemy of a new attack, undefined for plain Raiders. */
   rollEnemy?: () => EnemyDef | undefined
@@ -207,7 +205,6 @@ export function spawnAttack(ctx: SpawnContext): { attack: Attack; isNew: boolean
       merged: 0,
       deep: target.deep,
       status: 'incoming',
-      duration: ctx.duration,
       elapsed: 0,
       tileDamageDealt: 0,
       enemy: ctx.rollEnemy?.(),

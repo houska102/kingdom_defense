@@ -1,3 +1,4 @@
+import { canDeploy, defaultPost, deploy } from './battlefield'
 import { createUnit } from './entities'
 import { logLine, type Game } from './game'
 import {
@@ -10,6 +11,7 @@ import {
   defs,
   isUnitLocked,
   mercenaryCost,
+  prepareRaid,
   tileById,
   unitById,
 } from './queries'
@@ -18,8 +20,18 @@ import type { Tile } from './types'
 export function unassignUnit(g: Game, unitId: string) {
   const { state } = g
   if (state.phase !== 'battle' || isUnitLocked(g, unitId)) return
-  for (const attackId of Object.keys(state.assignments)) {
-    state.assignments[attackId] = state.assignments[attackId].filter((id) => id !== unitId)
+  detach(g, new Set([unitId]))
+}
+
+function detach(g: Game, ids: Set<string>) {
+  const { state } = g
+  for (const attack of state.attacks) {
+    const assigned = state.assignments[attack.id]
+    if (!assigned?.some((id) => ids.has(id))) continue
+    state.assignments[attack.id] = assigned.filter((id) => !ids.has(id))
+    for (const id of ids) delete attack.raid?.defenders[id]
+    if (attack.rushed) attack.rushed = attack.rushed.filter((id) => !ids.has(id))
+    if (attack.status === 'incoming') prepareRaid(g, attack)
   }
 }
 
@@ -27,21 +39,29 @@ export function unassignUnit(g: Game, unitId: string) {
  * Sends a unit to an attack, moving it from an incoming one. Running fights take reinforcements,
  * rushed in at reduced strength.
  */
-export function assignUnit(g: Game, unitId: string, attackId: string) {
+export function assignUnit(g: Game, unitId: string, attackId: string, cell?: number) {
   const { state } = g
   const attack = state.attacks.find((a) => a.id === attackId)
+  const tile = attack && tileById(g, attack.tileId)
+  const unit = unitById(g, unitId)
   if (
     state.phase !== 'battle' ||
-    !unitById(g, unitId) ||
+    !unit ||
+    !tile?.field ||
     !attack ||
     !state.assignments[attackId] ||
     isUnitLocked(g, unitId)
   ) {
     return
   }
+  if (!attack.raid) prepareRaid(g, attack)
+  const destination = cell ?? defaultPost(tile, attack)
+  if (!attack.raid || destination === undefined || !canDeploy(tile, attack, destination)) return
   unassignUnit(g, unitId)
   state.assignments[attackId].push(unitId)
+  deploy(attack.raid, unit, destination)
   if (attack.status === 'fighting') (attack.rushed ??= []).push(unitId)
+  prepareRaid(g, attack)
 }
 
 /** Recalls the unit if it defends `attackId`, otherwise sends it there. */
@@ -51,11 +71,9 @@ export function toggleDefend(g: Game, unitId: string, attackId: string) {
 }
 
 /** Removes units from the garrison and from every attack they were sent to. */
-export function removeUnits({ state }: Game, ids: Set<string>) {
-  state.units = state.units.filter((u) => !ids.has(u.id))
-  for (const attackId of Object.keys(state.assignments)) {
-    state.assignments[attackId] = state.assignments[attackId].filter((id) => !ids.has(id))
-  }
+export function removeUnits(g: Game, ids: Set<string>) {
+  g.state.units = g.state.units.filter((u) => !ids.has(u.id))
+  detach(g, ids)
 }
 
 export function acknowledgeEvent(g: Game) {

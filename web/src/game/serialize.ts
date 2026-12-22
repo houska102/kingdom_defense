@@ -67,12 +67,12 @@ export interface SavedState extends Omit<
 
 // Saving
 
-const saveTile = ({ def, ...tile }: Tile): SavedTile => ({ ...tile, defId: def.id })
+const saveTile = ({ def, ...tile }: Tile): SavedTile => ({ ...plainCopy(tile), defId: def.id })
 const saveUnit = ({ def, ...unit }: Unit): SavedUnit => ({ ...unit, defId: def.id })
 
 function saveAttack({ enemy, event, ...attack }: Attack): SavedAttack {
   return {
-    ...attack,
+    ...plainCopy(attack),
     ...(enemy && { enemyId: enemy.id }),
     ...(event && { eventId: event.id }),
   }
@@ -274,6 +274,33 @@ export function isSavedState(value: unknown): value is SavedState {
     typeof value.paused === 'boolean' &&
     NUMBER_FIELDS.every((key) => typeof value[key] === 'number') &&
     ARRAY_FIELDS.every((key) => Array.isArray(value[key])) &&
+    (value.tiles as unknown[]).every((tile) => {
+      if (!isRecord(tile)) return false
+      const f = tile.field
+      return (
+        f === undefined ||
+        (isRecord(f) &&
+          typeof f.wall === 'boolean' &&
+          typeof f.entry === 'number' &&
+          typeof f.objective === 'number' &&
+          Array.isArray(f.blocked) &&
+          Array.isArray(f.road))
+      )
+    }) &&
+    (value.attacks as unknown[]).every((attack) => {
+      if (!isRecord(attack)) return false
+      const raid = attack.raid
+      return (
+        raid === undefined ||
+        (isRecord(raid) &&
+          isRecord(raid.defenders) &&
+          typeof raid.step === 'number' &&
+          typeof raid.committed === 'number' &&
+          Array.isArray(raid.enemies) &&
+          Array.isArray(raid.ladders) &&
+          Array.isArray(raid.shots))
+      )
+    }) &&
     isRecord(value.tileUnlocks) &&
     isRecord(value.palette) &&
     isRecord(value.assignments)

@@ -94,7 +94,12 @@ const inspectedTile = computed(() =>
     </div>
   </main>
 
-  <DefendModal v-if="defendAttack" :attack="defendAttack" @close="defendAttackId = null" />
+  <DefendModal
+    v-if="defendAttack"
+    :attack="defendAttack"
+    @select="defendAttackId = $event"
+    @close="defendAttackId = null"
+  />
   <TileInfoModal v-if="infoTileId" :tile-id="infoTileId" @close="infoTileId = null" />
 </template>
 

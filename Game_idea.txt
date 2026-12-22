@@ -17,20 +17,9 @@ Game loop:
 4. city loop (runs on ticks, see Ticks below):
     1. every tick there is a chance an attack starts on a tile, the game pauses when it does
         - when there is less tiles than attacks some tiles will get much stronger attacks to indicate this
-    2. player chooses what garrison to send to the attack, then resumes
-        - the fight lasts multiple ticks, the units sent are locked into it until it ends
-    4. this will get the final attack and defense values:
-        - attack: Enemy attack with possible reductions from whatever tile and garrison passives
-        - defense: Tile defense + Garrison strength
-            - however much garrison strength gets used to defend the attack gets deducted first from garrison endurance and then its health
-                - example with tile (defense 2, health 8) and garrison (strength 3, health 2, endurance 2)
-                    - attack strength 2 - gets cancelled out by tile defense alone
-                    - attack strength 4 - 2 gets canceled by defense, 2 by garrison strength so remove 2 endurance
-                    - attack strength 5 - 2 gets canceled by defense, 3 by garrison strength so remove 2 endurance and 1 health
-                    - attack strength 10 - 2 gets canceled by defense, 3 by garrison strength so remove 2 endurance and 1 health remaining 5 gets removed from tile health
-                - if there are more than 1 garisons in assigned to the tile the endurance and health gets substracted by their attack ratio
-            - the damage is dealt gradually, a share every tick of the fight
-    5. Make a choice at the end of every day
+    2. player places defenders on the attacked tile's battlefield, then resumes
+    3. raids play out automatically on their own maps until the attackers are gone or the tile falls
+    4. Make a choice at the end of every day
    ----- repat
 ---- repeat until all cities are destroyed
 -get pernament point to spend
@@ -53,8 +42,7 @@ Decisions made (first prototype - single city):
 - default garrison: choose 3 of 5 (Militia, Spearmen, Knights, Archers, Veterans)
     - plus Sellswords as a free extra pick (see unit passives), they dont count toward the pool size for picks
     - each unit has strength, health, endurance and maybe a passive
-- combat order: enemy passives raise attack -> passives reduce attack -> tile defense -> garrison strength -> tile health
-    - multiple garrisons on one attack split the absorbed damage by strength ratio (rounded to whole numbers)
+- combat order: attack events and enemy passives -> city reductions -> raiding party -> battlefield combat -> building defense against breaches -> tile health
 - attacks per day: 1.5x (2 + day/2 (rounded down), never more than the grid width (4x4 = 4, 5x5 = 5, 6x6 = 6))
     - after day 10 every day adds +1 to the part in brackets on top of the grid cap (day 11 +1, day 12 +2, ...)
     - spread over the day as a chance per tick (attacks per day / 20)
@@ -71,15 +59,58 @@ Decisions made (first prototype - single city):
     - next city cards: unlock a new tile or garrison type for all later cities
 - score for now = days survived
 
+Tile battlefields:
+
+- Defend the city generates one persistent 12 x 9 map per building, including prebuilt tiles.
+    - The terrain uses a separate seed per cell and never changes campaign rolls. Later raids reuse the same map.
+    - The top always faces the attackers. The location label identifies the actual city face or flank.
+    - Ordinary maps have a rear building, a winding road, a clear perimeter and scattered impassable rubble.
+    - Inspect a peaceful building to see its terrain. Only the visible map draws terrain, units and projectiles.
+    - The mini-map uses the city’s painted textures, faction fog, portraits and gold deployment highlights.
+- Deployment (desktop and mobile):
+    - Each defender card deploys a squad of 4–8 soldiers. Enemy units arrive in squads of 4–8 too.
+      A squad occupies one cell, moves and falls back together, and shares its stats. Its size does not multiply damage.
+      The initial size is stable across placement changes, forecasts and reloads. HP loss thins the formation; endurance loss does not.
+      Surviving cards muster their squad again on the next deployment, keeping the card's remaining HP and endurance.
+    - Select a squad, then click or tap a highlighted empty cell. Ordinary buildings allow the rear six rows, excluding rubble and the objective.
+    - Select a placed defender to reposition or recall it before Resume. A unit may transfer between incoming fronts.
+    - Resume starts all incoming raids and keeps the map open. Switch fronts or press City to return to the city without stopping combat.
+    - Selecting a reinforcement pauses for placement. Units already fighting stay locked until their raid ends.
+    - Damage, casualty, event and caravan forecasts simulate the current positions without changing the live raid.
+      New orders, events, other battles, healing, timed buildings and merges can change the outcome.
+- Combat:
+    - Each point of effective attack normally creates a raiding squad with 3 HP and 1 breach damage.
+      At most 12 enemy squads are active per front. Larger forces concentrate extra power and HP into stronger squads.
+    - Squads move one cell per step along reachable routes toward the building. They fight adjacent defenders.
+      An enemy squad that reaches the building strikes once and leaves. Building defense is spent once across the whole raid.
+      Example: five one-point breaches against defense 3 deal 2 building damage, not zero.
+    - Melee defenders move to intercept nearby enemies. A melee exchange deals defender strength to the raider and costs the defender 1 endurance, then HP.
+      Blows are simultaneous. A killing melee strike can still cost the defender. Actual contact determines who takes hits.
+    - At zero endurance, a defender falls back behind allies with endurance. When none remain, exhausted defenders rejoin using HP.
+      Retreat does not restore endurance. An exhausted defender fighting alone stays in combat.
+    - Ranged squads fire one volley per city tick at the nearest enemy in range. A volley costs 1 ammo regardless of squad size.
+      Each volley deals strength plus the ranged bonus. Empty quivers mean melee with no shot bonus.
+      Ammunition refills on the next deployment, not on a day change, pause or reload.
+    - Merged attacks reinforce the existing party without resetting casualties, ladders or spent building defense.
+    - Saves include terrain, deployment, movement, damage, ammo, fallback and ladders. Older saves keep damage already taken and only the remaining raid.
+- Wall, Stockade, Bastion and Last Bastion:
+    - Six open rows facing the attackers, a continuous walkable parapet across row 7 and two reserve rows.
+      No roads, gates, gaps or paths around the ends. Deploy on or behind the wall only.
+    - Defenders on the parapet and in both rows behind the ramparts take 50% less damage. Half hits carry over between all three rows.
+      Archers can shoot over the wall during the approach. Melee defenders can hold the ladder tops.
+    - One ladder below 5 attack power, two from 5 onward. Carriers and intended positions are marked during deployment.
+      Another attacker can recover a fallen carrier's ladder. It must reach the base and be raised before use.
+    - Only one squad can climb each ladder at a time. Reaching the base never hurts the tile.
+      Only a squad that gets past the parapet defenders can strike the wall once and leave.
+
 Ticks:
 
 - the battle runs in real time, 1 tick per second at 1x (2x and 4x speed available)
     - pause / resume button, space toggles it on desktop, a hidden tab pauses the game
-- ticks only run during the battle, while not paused and no event or Defend modal is open
-    - closing the Defend modal lets time continue, unless the game was paused (for example by a new attack)
+- ticks run in battle unless paused or waiting for an event or notice. Watching a battlefield does not pause it.
 - 20 ticks make a day, the day replaces the old turn
 - each tick in order:
-    1. every running fight deals its share of damage
+    1. every active battlefield advances two movement/combat steps, visible or not
     2. units at 0 health die, fights that are over (or whose tile fell) end and free their defenders
     3. the city fall check
     4. idle units regain endurance (every 5 ticks)
@@ -90,15 +121,12 @@ Ticks:
     - defenders can be sent and moved freely while it is incoming
     - resuming starts every incoming fight with the defenders it has
 - fight:
-    - lasts 4 ticks (3 next to a Signal Beacon)
-    - every tick computes the whole fight with the current defenders (same combat order as above) and deals that tick's share
-        - shares are spread evenly, they add up exactly to the whole fight when the defenders don't change
-        - each unit's share comes off endurance first, then health
+    - no fixed duration. Ends when all raiders have died or left, or the building is destroyed
     - defenders are locked until it ends, free units can still be rushed in as reinforcements
         - rushed in units fight at half strength (rounded up) for the rest of that fight, marked with ½
-        - only their own strength is halved (passives included), attack reduction and Banner stay full
+        - only their own strength is halved (passives included), shot bonus and Banner stay full
         - units sent while the attack is still incoming fight at full strength
-    - a defender that dies drops out, the remaining ticks hit the others or the tile
+    - a defender that dies drops out immediately
 - end of the day:
     - gold income, upkeep, Infirmary heal, caravan hoards
     - then the card draft popup (the game waits), afterwards the next day starts
@@ -131,7 +159,7 @@ Events:
 - events pop up as a modal one by one with some spice text and before -> after numbers, ticks wait until they are seen
 - each event only affects its own attack, for the whole fight
 - bad events:
-    - Siege Ladders - attack +3
+    - Siege Ladders - wall assaults only, one extra ladder if a carrier is available
     - Berserker Charge - attack x1.5 (rounded up)
     - Sappers - tile defense ignored
     - Exhausted Defenders - each defender -1 strength
@@ -176,12 +204,12 @@ Enemies:
 - each type has one passive, like garrison units
 - after-fight passives (Hellfire, Plunder, Undermine) only trigger if the tile took damage in the fight
 - basic units (minor passive):
-    - Undead: Zombies - Shambling: the fight lasts 1 tick longer (set when the attack spawns, stacks with Signal Beacon)
+    - Undead: Zombies - Shambling: raiders start moving 1 tick later (stacks with Signal Beacon)
     - Demons: Cultists - Dark Prayers: events on their attack are 5% more likely to be bad
     - Orcs: Orc Grunts - Savage: +1 attack while no defender is on the attack
 - Undead:
-    - Skeletons - Hollow Bones: unit attack reduction (Archers, Crossbowmen, Longbowmen) does nothing, tower reduction still works
-    - Ghouls - Ravenous: each point of attack defenders absorb costs them 2 endurance/health (endurance first, then health)
+    - Skeletons - Hollow Bones: ignore bonus shot damage, base shot damage and tower reductions still work
+    - Ghouls - Ravenous: each hit costs 2 endurance/health before parapet protection
     - Wraiths - Incorporeal: tile defense ignored
     - Necromancer - Raise Dead: +1 attack for each unit that died in this city
 - Demons:
@@ -235,22 +263,22 @@ Campaign (10 cities):
         - the tile info shows how many ticks are left until the next trigger
     - Field Hospital (0 def, 3 HP): every 5 ticks the most wounded unit that isnt fighting heals 1 HP
         - units in a fight never heal from it, including units whose fight ends on that same tick
-    - Trebuchet (1 def, 4 HP): every 6 ticks it fires at the running fight with the highest attack, -2 attack for the rest of that fight
+    - Trebuchet (1 def, 4 HP): every 6 ticks it fires at the raid with the most remaining power, -2 attack for the rest of that fight
         - counts as a tile reduction, so it still works against Skeletons
     - Kennels (1 def, 3 HP): every 10 ticks a War Dog (2 str, 1 HP, 1 end, no passive) joins the garrison, at most 2 alive
         - War Dogs only come from the Kennels, never from picks, hires or recruits
         - dead dogs count as fallen units (Necromancer, Warlord)
-    - Signal Beacon (0 def, 3 HP): fights on adjacent tiles last 3 ticks instead of 4, more beacons dont stack
+    - Signal Beacon (0 def, 3 HP): delays enemy movement on adjacent tiles by 1 tick, more beacons dont stack
         - set when the attack spawns
     - unique tiles (Infirmary, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary, Field Hospital, Trebuchet, Kennels) can only be unlocked once, max 1 in the palette
         - once unlocked (or picked earlier in the same city) they stop being offered
 - unlockable units: Crossbowmen, Paladins, Longbowmen, Wardens, Captain, Barbarian Berserkers, Skirmishers, Warlord, Standard Bearer
 - unit passives:
-    - Archers (2 str, 2 HP, 2 end) - the attack they defend is 1 weaker
+    - Archers (2 str, 2 HP, 2 end) - 4 arrows, range 8, +1 damage per shot
     - Veterans (3 str, 4 HP, 3 end) - regain +1 endurance after fighting
     - Spearmen (3 str, 3 HP, 3 end) - Spear Wall: +1 strength for each other Spearmen on the same attack
-    - Crossbowmen (3 str, 2 HP, 2 end) - the attack they defend is 2 weaker
-    - Longbowmen (2 str, 3 HP, 3 end) - the attack they defend is 1 weaker
+    - Crossbowmen (3 str, 2 HP, 2 end) - 3 bolts, range 8, +2 damage per shot
+    - Longbowmen (2 str, 3 HP, 3 end) - 5 arrows, range 11, +1 damage per shot
     - Wardens (3 str, 5 HP, 2 end) - regain +1 endurance after fighting
     - Militia, Knights and Paladins have no passive
     - Captain (2 str, 4 HP, 3 end) - Inspiring: events on its attack are 15% more likely to be good, stacks
@@ -277,7 +305,7 @@ Campaign (10 cities):
     - Keep: Citadel (4) +2 def, +4 HP / Royal Guard (5) Knights and Paladins +1 str, +1 HP / Royal Treasury (4) +1 gold per day while standing
     - Wall: Murder Holes (5) attacks on adjacent tiles 1 weaker / Stone Ramparts (3) +3 HP
     - House: Stone Houses (3) +1 def, +2 HP / Conscription (5) +1 garrison pick / Tithes (4) +1 gold per day for every 2 standing Houses
-    - Watchtower: Arrow Slits (4) adjacent reduction 2 / Archery Range (5) Archers, Longbowmen, Crossbowmen +1 attack reduction
+    - Watchtower: Arrow Slits (4) adjacent reduction 2 / Archery Range (5) Archers, Longbowmen, Crossbowmen +1 damage per shot
     - Barracks: Drill Yard (4) +2 endurance after fights / Phalanx Drill (5) Spear Wall +2 / Recruitment Office (10) recruit cards add 2 units while standing
     - Refugee Caravan: Merchant Wagons (4) 2 gold per day / Armored Wagons (3) +2 def, +3 HP
     - Bastion: Iron Bastion (4) +2 def
@@ -292,6 +320,6 @@ Campaign (10 cities):
     - Field Hospital: Surgeons (4) heals every 3 ticks
     - Trebuchet: Counterweights (5) every 4 ticks, -3 attack
     - Kennels: Wolfhounds (4) up to 4 War Dogs, War Dogs +1 str / Handlers (3) War Dogs +1 HP, +1 end
-    - Signal Beacon: Warning Fires (4) adjacent fights last 2 ticks
+    - Signal Beacon: Warning Fires (4) delay the enemy advance on adjacent tiles by 2 ticks instead of 1
 - end of campaign: days survived per city, total days and permanent points
     - permanent points = total days, not spendable yet

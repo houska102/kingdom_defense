@@ -6,14 +6,13 @@ import { draftSize, rollDraft } from './cards'
 import { fillHoards } from './caravan'
 import {
   ATTACK_CHARGE_THRESHOLD,
-  ATTACK_TICKS,
   DAY_TICKS,
   ENDURANCE_REGEN_TICKS,
   EVENT_CHANCE,
   FIGHT_ENDURANCE_REGEN,
   RAIDERS_NAME,
 } from './data'
-import { absorbCost, enemyFightTicks, enemyPassive, rollEnemy } from './enemies'
+import { enemyPassive, rollEnemy } from './enemies'
 import {
   escapes,
   hasPassive,
@@ -30,17 +29,17 @@ import {
   attackOnTile,
   battleModifier,
   canTick,
+  combatContext,
   currentCity,
-  fightDuration,
   goldIncome,
   incomingAttacks,
   isUnitLocked,
-  previewAttack,
+  prepareRaid,
   tileById,
-  unitById,
   unitsOnAttack,
 } from './queries'
-import { applyAbsorbed, cityTick, rollAttackCharge, tickPortion } from './ticks'
+import { advanceRaid } from './raid'
+import { cityTick, rollAttackCharge } from './ticks'
 import type { Attack, Tile } from './types'
 
 // Time
@@ -97,7 +96,10 @@ function startFights(g: Game) {
   const { state, rng } = g
   const incoming = incomingAttacks(g)
   if (incoming.length === 0) return
-  for (const attack of incoming) attack.status = 'fighting'
+  for (const attack of incoming) {
+    prepareRaid(g, attack)
+    attack.status = 'fighting'
+  }
   const defended = incoming.filter((a) => (state.assignments[a.id]?.length ?? 0) > 0)
   const baseChance = goodEventChance(state.tiles) + battleModifier(g, 'goodEventChance')
   const goodChance = (attack: Attack) =>
@@ -105,38 +107,30 @@ function startFights(g: Game) {
   const triggered = rollEvents(defended, rng, EVENT_CHANCE, goodChance)
   for (const t of triggered) {
     const attack = state.attacks.find((a) => a.id === t.attackId)
-    if (attack) attack.event = t.event
+    if (attack) {
+      attack.event = t.event
+      prepareRaid(g, attack)
+    }
   }
   state.pendingEvents.push(...triggered)
 }
 
-/** Every running fight deals this tick's share of its whole-fight outcome. */
+/** Advance every active front, independently of what the player is looking at. */
 function fightTick(g: Game) {
   const { state } = g
   const fighting = state.attacks.filter((a) => a.status === 'fighting')
   for (const attack of fighting) {
     const tile = tileById(g, attack.tileId)
-    const result = previewAttack(g, attack)
-    if (!tile || !result) continue
-    const cost = absorbCost(attack)
-    for (const d of result.unitDamage) {
-      const unit = unitById(g, d.unitId)
-      if (unit) applyAbsorbed(unit, tickPortion(d.absorbed, attack.elapsed, attack.duration), cost)
-    }
-    const damage = Math.min(
-      tile.health,
-      tickPortion(result.tileDamage, attack.elapsed, attack.duration),
-    )
-    tile.health -= damage
-    attack.tileDamageDealt += damage
-    attack.elapsed++
+    if (!tile) continue
+    if (!attack.raid) prepareRaid(g, attack)
+    advanceRaid(attack, tile, unitsOnAttack(g, attack.id), combatContext(g, tile, attack))
   }
   removeFallenUnits(g)
   for (const attack of fighting) {
     // Hellfire from a fight ended earlier in this loop can already have ended this one.
     if (!state.attacks.some((a) => a.id === attack.id)) continue
     const tile = tileById(g, attack.tileId)
-    if (!tile || tile.health === 0 || attack.elapsed >= attack.duration) endFight(g, attack)
+    if (!tile || tile.health === 0 || !attack.raid?.enemies.length) endFight(g, attack)
   }
   checkCityFall(g)
 }
@@ -295,7 +289,6 @@ function spawnTick(g: Game) {
       makeId: () => nextId(state, 'attack'),
       direction: state.attackDirection,
       gridSize: state.gridSize,
-      duration: ATTACK_TICKS,
       bonus: currentCity(g).attackBonus + battleModifier(g, 'attackBonus'),
       rollEnemy: () => rollEnemy(state.enemyFaction, state.cityIndex, rng),
     })
@@ -304,7 +297,6 @@ function spawnTick(g: Game) {
     const tile = tileById(g, attack.tileId)
     const name = tile?.def.name ?? '?'
     if (isNew) {
-      if (tile) attack.duration = fightDuration(g, tile) + enemyFightTicks(attack.enemy)
       state.attacks.push(attack)
       state.assignments[attack.id] = []
       const enemy = attack.enemy?.name ?? RAIDERS_NAME
@@ -319,6 +311,7 @@ function spawnTick(g: Game) {
           `ATK ${strengthBefore.get(attack.id) ?? '?'} -> ${attack.strength}.`,
       })
     }
+    prepareRaid(g, attack)
     state.paused = true
   }
 }

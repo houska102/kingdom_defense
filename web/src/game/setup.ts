@@ -1,4 +1,5 @@
 import { describeBattleEffect } from './battleEvents'
+import { generateField } from './battlefield'
 import { bonusRecruits } from './campaign'
 import { PREVENT_BATTLE_EVENT_COST } from './data'
 import { createTile, createUnit } from './entities'
@@ -84,6 +85,7 @@ export function startCity(g: Game) {
   state.attacks = []
   state.assignments = {}
   applyBattleEvents(g)
+  for (const tile of state.tiles) tile.field = generateField(tile, g.rng.seed())
   state.phase = 'battle'
 }
 

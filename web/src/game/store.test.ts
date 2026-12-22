@@ -1,12 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import {
-  ATTACK_CHARGE_THRESHOLD,
-  ATTACK_TICKS,
-  DAY_TICKS,
-  ENEMY_DEFS,
-  RAIDERS_NAME,
-  UNIT_DEFS,
-} from './data'
+import { ATTACK_CHARGE_THRESHOLD, DAY_TICKS, ENEMY_DEFS, RAIDERS_NAME, UNIT_DEFS } from './data'
 import { tileDefense } from './entities'
 import * as store from './store'
 import { cityTick } from './ticks'
@@ -65,14 +58,13 @@ const calm: BattleEvent = {
 const tileAtCell = (cell: number) => state.tiles.find((t) => t.cell === cell)!
 const unitOf = (defId: string) => state.units.find((u) => u.def.id === defId)!
 
-function makeAttack(tileId: string, strength: number, enemyId?: string, duration = ATTACK_TICKS) {
+function makeAttack(tileId: string, strength: number, enemyId?: string) {
   const attack: Attack = {
     id: `attack-${tileId}`,
     tileId,
     strength,
     merged: 0,
     status: 'incoming',
-    duration,
     elapsed: 0,
     tileDamageDealt: 0,
     enemy: ENEMY_DEFS.find((e) => e.id === enemyId),
@@ -81,6 +73,12 @@ function makeAttack(tileId: string, strength: number, enemyId?: string, duration
   state.assignments[attack.id] = []
   state.paused = true
   return attack
+}
+
+function finish(attack: Attack) {
+  const running = () => state.attacks.some((a) => a.id === attack.id)
+  for (let i = 0; i < 60 && running(); i++) playTick()
+  expect(running()).toBe(false)
 }
 
 beforeEach(() => {
@@ -168,10 +166,11 @@ describe('battle ticks', () => {
   })
 
   it.each([1, 7, 42, 1234, 99999])(
-    'deals the whole fight outcome over its ticks and locks the defenders (seed %i)',
+    'matches the raid forecast and locks defenders until the last enemy leaves (seed %i)',
     (seed) => {
       vi.spyOn(Date, 'now').mockReturnValue(seed)
       startBattle()
+      state.battleEvents = [calm]
       const wall = state.tiles.find((t) => t.def.id === 'wall')!
       const knights = state.units.find((u) => u.def.id === 'knights')!
       const attack: Attack = {
@@ -180,7 +179,6 @@ describe('battle ticks', () => {
         strength: 9,
         merged: 0,
         status: 'incoming',
-        duration: ATTACK_TICKS,
         elapsed: 0,
         tileDamageDealt: 0,
       }
@@ -194,20 +192,19 @@ describe('battle ticks', () => {
 
       const live = state.attacks.find((a) => a.id === attack.id)!
       const expected = store.previewAttack(live)!
-      const absorbed = expected.unitDamage.find((d) => d.unitId === knights.id)!.absorbed
+      const losses = expected.unitDamage.find((d) => d.unitId === knights.id)!
       const wallHealth = wall.health
       const knightsHealth = knights.health
-      const knightsEndurance = knights.endurance
 
       expect(store.isUnitLocked(knights.id)).toBe(true)
       store.unassignUnit(knights.id)
       expect(store.unitsOnAttack(live.id).map((u) => u.id)).toEqual([knights.id])
 
-      for (let i = 0; i < ATTACK_TICKS; i++) playTick()
+      finish(live)
 
       expect(state.attacks.some((a) => a.id === attack.id)).toBe(false)
       expect(wallHealth - wall.health).toBe(Math.min(wallHealth, expected.tileDamage))
-      expect(knightsHealth - knights.health).toBe(Math.max(0, absorbed - knightsEndurance))
+      expect(knightsHealth - knights.health).toBe(losses.healthLoss)
       expect(store.isUnitLocked(knights.id)).toBe(false)
     },
   )
@@ -222,7 +219,6 @@ describe('battle ticks', () => {
       strength: 40,
       merged: 0,
       status: 'incoming',
-      duration: ATTACK_TICKS,
       elapsed: 0,
       tileDamageDealt: 0,
     }
@@ -242,10 +238,10 @@ describe('battle ticks', () => {
     expect(store.isRushed(first.id)).toBe(false)
     expect(store.isRushed(late.id)).toBe(true)
 
-    const absorbed = (id: string) =>
-      store.previewAttack(live)!.unitDamage.find((d) => d.unitId === id)!.absorbed
-    expect(absorbed(first.id)).toBe(first.def.strength)
-    expect(absorbed(late.id)).toBe(Math.ceil(late.def.strength / 2))
+    expect(live.rushed).toEqual([late.id])
+    expect(live.raid!.defenders[late.id].cell).not.toBe(live.raid!.defenders[first.id].cell)
+    store.unassignUnit(late.id)
+    expect(store.isUnitLocked(late.id)).toBe(true)
   })
 
   it('logs the enemy type of new attacks', () => {
@@ -285,17 +281,16 @@ describe('enemy passives at the end of a fight', () => {
     store.resume()
     while (store.currentEvent()) store.acknowledgeEvent()
     for (const a of state.attacks) delete a.event
-    for (let i = 0; i < ATTACK_TICKS; i++) playTick()
-    expect(state.attacks.some((a) => a.id === attack.id)).toBe(false)
+    finish(attack)
   }
 
   it('ghouls cost defenders double endurance and health', () => {
     const wall = tileAtCell(1)
     const knights = unitOf('knights')
-    const attack = makeAttack(wall.id, 5, 'ghouls')
+    const attack = makeAttack(wall.id, 4, 'ghouls')
     store.assignUnit(knights.id, attack.id)
     fightOut(attack)
-    // 2 absorbed costs 4: both endurance, then 2 health
+    // Four ghoul strikes cost 2 each, halved on the parapet.
     expect(knights.health).toBe(knights.def.health - (4 - knights.def.endurance))
     expect(knights.endurance).toBe(0)
   })
@@ -316,7 +311,9 @@ describe('enemy passives at the end of a fight', () => {
   it('hellfire burns the neighbors of a damaged tile and ends attacks on tiles that burn down', () => {
     const [left, wall, right, house] = [0, 1, 2, 5].map(tileAtCell)
     house.health = 1
-    const houseAttack = makeAttack(house.id, 0, undefined, ATTACK_TICKS * 3)
+    const houseAttack = makeAttack(house.id, 1)
+    store.resume()
+    state.attacks[0].raid!.delay = 40
     const attack = makeAttack(wall.id, 5, 'hellfireFiends')
     fightOut(attack)
     expect(wall.health).toBe(wall.def.health - 2)
@@ -364,7 +361,7 @@ describe('tick-timed buildings', () => {
     militia.health = 1
     spearmen.health = 2
     knights.health = 1
-    const attack = makeAttack(tileAtCell(1).id, 0, undefined, ATTACK_TICKS * 3)
+    const attack = makeAttack(tileAtCell(1).id, 3, 'zombies')
     store.assignUnit(knights.id, attack.id)
     store.resume()
     while (store.currentEvent()) store.acknowledgeEvent()
@@ -383,7 +380,7 @@ describe('tick-timed buildings', () => {
     state.battleEvents = [calm]
     const knights = unitOf('knights')
     knights.health = 1
-    const attack = makeAttack(tileAtCell(1).id, 0, undefined, 5)
+    const attack = makeAttack(tileAtCell(1).id, 1, 'zombies')
     store.assignUnit(knights.id, attack.id)
     store.resume()
     while (store.currentEvent()) store.acknowledgeEvent()
@@ -397,8 +394,8 @@ describe('tick-timed buildings', () => {
   it('trebuchet takes attack off the strongest running fight', () => {
     startBattle(withTile('trebuchet', 15))
     state.battleEvents = [calm]
-    const weak = makeAttack(tileAtCell(1).id, 2, undefined, ATTACK_TICKS * 3)
-    const strong = makeAttack(tileAtCell(13).id, 3, undefined, ATTACK_TICKS * 3)
+    const weak = makeAttack(tileAtCell(1).id, 2, 'zombies')
+    const strong = makeAttack(tileAtCell(2).id, 4, 'zombies')
     store.resume()
 
     playUntil(5)
@@ -433,26 +430,24 @@ describe('tick-timed buildings', () => {
     expect(warDogs()).toBe(0)
   })
 
-  it('signal beacons shorten fights on adjacent tiles', () => {
+  it('signal beacons delay the enemy advance on adjacent tiles', () => {
     startBattle(() => {
       store.placeTile(13, 'keep')
       state.palette.signalBeacon = 4
       for (const cell of [0, 1, 2, 3]) store.placeTile(cell, 'signalBeacon')
     })
-    expect(store.fightDuration(tileAtCell(13))).toBe(ATTACK_TICKS)
+    expect(store.warningTicks(tileAtCell(13))).toBe(0)
 
     for (let i = 0; i < 500 && state.attacks.length === 0; i++) playTick()
     const attack = state.attacks[0]
-    expect(attack.duration).toBe(3)
+    expect(store.warningTicks(store.tileById(attack.tileId)!)).toBe(1)
     store.tileById(attack.tileId)!.health = 100
     store.resume()
 
-    const running = () => state.attacks.some((a) => a.id === attack.id)
+    const start = attack.raid!.enemies.map((e) => e.cell)
     playTick()
-    playTick()
-    expect(running()).toBe(true)
-    playTick()
-    expect(running()).toBe(false)
+    expect(attack.raid!.enemies.map((e) => e.cell)).toEqual(start)
+    finish(attack)
   })
 })
 

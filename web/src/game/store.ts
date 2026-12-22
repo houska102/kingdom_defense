@@ -70,7 +70,7 @@ export const isUnitLocked = bind(q.isUnitLocked)
 export const isRushed = bind(q.isRushed)
 export const unitsOnAttack = bind(q.unitsOnAttack)
 export const cityReduction = bind(q.cityReduction)
-export const fightDuration = bind(q.fightDuration)
+export const warningTicks = bind(q.warningTicks)
 export const nextTrigger = bind(q.nextTrigger)
 export const exposedSidesOf = bind(q.exposedSidesOf)
 export const mercenaryCost = bind(q.mercenaryCost)
@@ -92,24 +92,14 @@ export const escapeStatus = bind(q.escapeStatus)
 const previews = computed(
   () =>
     new Map(
-      state.attacks.map((attack) => {
-        const full = q.previewAttack(game, attack)
-        return [attack.id, { full, remaining: q.remainingPreview(game, attack, full) }]
-      }),
+      state.attacks.map((attack) => [attack.id, computed(() => q.remainingPreview(game, attack))]),
     ),
 )
 
-/** Whole-fight outcome for an attack with the current assignments and its event, if any. */
-export const previewAttack = (attack: Attack) =>
-  previews.value.has(attack.id)
-    ? previews.value.get(attack.id)!.full
-    : q.previewAttack(game, attack)
-
-/** Like `previewAttack`, but tile and unit damage only count the fight ticks still to come. */
 export const remainingPreview = (attack: Attack) =>
-  previews.value.has(attack.id)
-    ? previews.value.get(attack.id)!.remaining
-    : q.remainingPreview(game, attack)
+  previews.value.get(attack.id)?.value ?? q.remainingPreview(game, attack)
+
+export const previewAttack = remainingPreview
 
 // Setup
 

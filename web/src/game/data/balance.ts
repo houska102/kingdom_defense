@@ -18,8 +18,6 @@ export const TICK_MS = 1000
 export const SPEEDS = [1, 2, 4]
 /** Ticks in a day. Each day ends with income, upkeep and the card draft. */
 export const DAY_TICKS = 20
-/** Ticks a fight lasts once it starts. */
-export const ATTACK_TICKS = 4
 /** Idle units regain 1 endurance every this many ticks. */
 export const ENDURANCE_REGEN_TICKS = 5
 /** Endurance every defender regains when its fight ends, before passives. */

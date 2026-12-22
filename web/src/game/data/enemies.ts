@@ -18,7 +18,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     faction: 'undead',
     basic: true,
     passive: { kind: 'shambling', ticks: 1 },
-    description: 'Shambling: they never stop coming, the fight lasts 1 tick longer.',
+    description: 'Shambling: they start moving one tick later.',
   },
   {
     id: 'cultists',
@@ -41,7 +41,7 @@ export const ENEMY_DEFS: EnemyDef[] = [
     name: 'Skeletons',
     faction: 'undead',
     passive: { kind: 'ignoreUnitReduction' },
-    description: 'Hollow Bones: arrows pass right through, unit attack reduction does nothing.',
+    description: 'Hollow Bones: ignores bonus damage from ranged shots.',
   },
   {
     id: 'ghouls',

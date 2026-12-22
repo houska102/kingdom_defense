@@ -150,13 +150,13 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     name: 'Archery Range',
     buildingId: 'watchtower',
     cost: 5,
-    description: 'Archers, Longbowmen and Crossbowmen make the attack they defend 1 weaker more.',
+    description: 'Archers, Longbowmen and Crossbowmen deal +1 damage per shot.',
     units: {
-      archers: retuneUnit('The attack they defend is 2 weaker.', { amount: 2 }),
-      longbowmen: retuneUnit('The attack they defend is 2 weaker. Hardier than archers.', {
+      archers: retuneUnit('4 arrows. +2 damage per shot, then melee.', { amount: 2 }),
+      longbowmen: retuneUnit('5 long-range arrows. +2 damage per shot, then melee.', {
         amount: 2,
       }),
-      crossbowmen: retuneUnit('The attack they defend is 3 weaker.', { amount: 3 }),
+      crossbowmen: retuneUnit('3 bolts. +3 damage per shot, then melee.', { amount: 3 }),
     },
   },
   {
@@ -407,9 +407,9 @@ export const UPGRADE_DEFS: UpgradeDef[] = [
     name: 'Warning Fires',
     buildingId: 'signalBeacon',
     cost: 4,
-    description: 'Fights next to a Signal Beacon last 2 ticks instead of 3.',
-    tile: retuneTile('Fights on adjacent tiles last 2 ticks instead of 4.', {
-      adjacentFightTicks: { ticks: 2 },
+    description: 'Signal Beacons give two ticks of warning instead of one.',
+    tile: retuneTile('Delays the enemy advance on adjacent tiles by 2 ticks.', {
+      warning: { ticks: 2 },
     }),
   },
 ]

@@ -52,7 +52,6 @@ const spawnCtx = (tiles: Tile[], attacks: Attack[] = [], seed = 1): SpawnContext
   makeId: idMaker(),
   direction: 'north',
   gridSize: GRID,
-  duration: 4,
 })
 
 describe('frontlineRank', () => {
@@ -166,7 +165,6 @@ describe('spawnAttack', () => {
     expect(spawned.isNew).toBe(true)
     expect(spawned.attack).toMatchObject({
       status: 'incoming',
-      duration: 4,
       elapsed: 0,
       merged: 0,
       tileDamageDealt: 0,

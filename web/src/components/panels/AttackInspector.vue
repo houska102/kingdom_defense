@@ -2,8 +2,8 @@
 import { computed } from 'vue'
 import { art, tileArt } from '@/canvas/art'
 import { attackSide } from '@/canvas/attackSide'
-import { CHARGE_TICKS } from '@/canvas/horde'
 import SiegeView from '@/components/board/SiegeView.vue'
+import StatBar from '@/components/shared/StatBar.vue'
 import { RAIDERS_NAME } from '@/game/data'
 import { hasPassive, isAdjacent } from '@/game/entities'
 import {
@@ -24,6 +24,10 @@ const tile = computed(() => tileById(props.attack.tileId))
 const side = computed(() => attackSide(props.attack))
 const fighting = computed(() => props.attack.status === 'fighting')
 const remaining = computed(() => remainingPreview(props.attack))
+const enemies = computed(() => props.attack.raid?.enemies.filter((e) => e.hp > 0).length)
+const enemySoldiers = computed(() =>
+  props.attack.raid?.enemies.reduce((sum, e) => sum + e.soldiers, 0),
+)
 const defenders = computed(() => unitsOnAttack(props.attack.id))
 const falls = computed(
   () => tile.value && remaining.value && remaining.value.tileDamage >= tile.value.health,
@@ -72,13 +76,40 @@ const reductionLabel = computed(() => {
       </button>
     </nav>
 
+    <div v-if="inModal" class="brief">
+      <div>
+        <span class="approach">
+          {{ position(tile) }} · {{ side }} {{ side === state.attackDirection ? 'face' : 'flank' }}
+        </span>
+        <span class="danger" :title="attack.enemy?.description">
+          {{ attack.enemy?.name ?? RAIDERS_NAME }}
+          <template v-if="enemies !== undefined">
+            · {{ enemies }} {{ enemies === 1 ? 'squad' : 'squads' }} ({{ enemySoldiers }})</template
+          >
+          · ATK {{ remaining.incoming }}
+        </span>
+      </div>
+      <div class="forecast">
+        <span>Forecast:</span>
+        <strong :class="falls ? 'danger' : 'safe'">{{ falls ? 'Falls' : 'Holds' }}</strong>
+        <span v-if="remaining.tileDamage" class="danger">−{{ remaining.tileDamage }} HP</span>
+        <StatBar
+          :value="tile.health"
+          :max="tile.def.health"
+          kind="health"
+          :threat="remaining.tileDamage"
+        />
+      </div>
+    </div>
+
     <div
+      v-else
       class="overview"
-      :class="{ selectable: !inModal && state.phase === 'battle' }"
-      @click="!inModal && state.phase === 'battle' && emit('select', attack.id)"
+      :class="{ selectable: state.phase === 'battle' }"
+      @click="state.phase === 'battle' && emit('select', attack.id)"
     >
       <div class="target">
-        <h2 v-if="!inModal">{{ tile.def.name }}</h2>
+        <h2>{{ tile.def.name }}</h2>
         <div class="location">
           {{ position(tile) }} &nbsp; / &nbsp; {{ side }}
           {{ side === state.attackDirection ? 'face' : 'flank' }}
@@ -103,15 +134,10 @@ const reductionLabel = computed(() => {
             <strong class="danger">ATK {{ remaining.incoming }}</strong>
           </div>
           <div class="pair timing">
-            <span>{{ attack.elapsed < CHARGE_TICKS ? 'Charging' : 'In combat' }}</span>
-            {{ attack.elapsed }} / {{ attack.duration }} ticks
-          </div>
-          <div class="ticks" aria-hidden="true">
-            <i
-              v-for="tick in attack.duration"
-              :key="tick"
-              :class="{ done: tick <= attack.elapsed }"
-            />
+            <span>{{ state.paused ? 'Paused' : 'In combat' }}</span>
+            <template v-if="enemies !== undefined">
+              {{ enemies }} {{ enemies === 1 ? 'squad' : 'squads' }} left
+            </template>
           </div>
         </template>
         <div v-else class="incoming danger" :title="attack.enemy?.description">
@@ -135,22 +161,22 @@ const reductionLabel = computed(() => {
             <dt>Garrison</dt>
             <dd>{{ defenders.length ? `−${remaining.absorbedByGarrison}` : 'None' }}</dd>
           </template>
-          <dt>{{ fighting ? 'Damage left' : 'Tile damage' }}</dt>
+          <dt>Forecast damage</dt>
           <dd :class="remaining.tileDamage ? 'danger' : 'safe'">{{ remaining.tileDamage }}</dd>
         </dl>
 
-        <div v-if="inModal || !otherFronts.length || !fighting || falls" class="outcome">
+        <div v-if="!otherFronts.length || !fighting || falls" class="outcome">
           <h3 :class="falls ? 'danger' : 'safe'">
-            {{ tile.def.name }} {{ falls ? 'will fall' : 'will hold' }}
+            {{ tile.def.name }} {{ falls ? 'likely falls' : 'likely holds' }}
           </h3>
-          <span v-if="!inModal">
+          <span>
             {{ fighting || defenders.length ? 'At current strength' : 'Without defenders' }}
           </span>
         </div>
-        <p v-if="!inModal && tile.escaping" class="warning">
+        <p v-if="tile.escaping" class="warning">
           {{ escapeFails(escapeStatus(tile)) ? 'Escape will fail' : 'Escaping after combat' }}
         </p>
-        <AssignedChips v-if="!inModal && !fighting && defenders.length" :attack="attack" />
+        <AssignedChips v-if="!fighting && defenders.length" :attack="attack" />
       </div>
     </div>
 
@@ -261,21 +287,6 @@ strong {
   }
 }
 
-.ticks {
-  display: flex;
-  gap: 0.25em;
-
-  i {
-    flex: 1;
-    height: 0.4em;
-    background: $color-track;
-  }
-
-  .done {
-    background: $color-accent;
-  }
-}
-
 dl {
   display: grid;
   grid-template-columns: max-content 1fr;
@@ -349,39 +360,41 @@ nav {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5em;
-  margin-bottom: 1em;
+  margin-bottom: $spacing;
 
   button {
-    padding: 0.65em;
+    padding: $spacing;
     border: 1px solid $color-border;
   }
 }
 
 .expanded {
-  font-size: max(12px, calc(11px * var(--ui-scale, 1)));
+  font-size: 13px;
+}
 
-  .overview {
-    display: grid;
-    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
-    align-items: center;
-    gap: 1em;
-  }
+.brief,
+.brief > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px $spacing;
+}
 
-  .location {
-    text-align: center;
-  }
+.approach {
+  color: $color-accent;
+  text-transform: capitalize;
+}
 
-  dl {
-    padding: 0.75em 0;
-    row-gap: 0.4em;
-  }
+.forecast {
+  flex: 1 1 250px;
+  max-width: 380px;
 
-  .outcome {
-    margin-top: 0.6em;
-  }
-
-  .siege {
-    margin: 0.6em 0;
+  .stat-bar {
+    flex: 1;
+    min-width: 64px;
+    color: white;
+    text-shadow: 0 1px 2px black;
   }
 }
 </style>

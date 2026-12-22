@@ -1,6 +1,6 @@
 import { createUnit, tilePassives } from './entities'
 import { logLine, type Game } from './game'
-import { attackOfUnit, defs, previewAttack, tileById } from './queries'
+import { attackOfUnit, defs, prepareRaid, tileById } from './queries'
 import { cityTick } from './ticks'
 import type { Attack, Tile, TilePassiveKind, TimedPassive, Unit, UnitDef } from './types'
 
@@ -48,9 +48,10 @@ function fieldHeal(g: Game, tile: Tile, amount: number, engaged: Set<string>) {
 function bombard(g: Game, tile: Tile, amount: number) {
   const fighting = g.state.attacks.filter((a) => a.status === 'fighting')
   if (fighting.length === 0) return
-  const effective = (a: Attack) => previewAttack(g, a)?.effective ?? 0
+  const effective = (a: Attack) => a.raid?.enemies.reduce((power, e) => power + e.power, 0) ?? 0
   const target = fighting.reduce((best, a) => (effective(a) > effective(best) ? a : best))
   target.shelled = (target.shelled ?? 0) + amount
+  prepareRaid(g, target)
   const name = tileById(g, target.tileId)?.def.name ?? '?'
   logLine(g, `${tile.def.name} hit the attack on ${name} (-${amount} ATK).`)
 }
