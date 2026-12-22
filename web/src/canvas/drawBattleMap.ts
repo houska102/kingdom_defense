@@ -1,9 +1,144 @@
 import { WIDTH as COLS, HEIGHT as ROWS, PARAPET, col, row } from '@/game/battlefield'
-import type { EnemyFaction, Tile } from '@/game/types'
+import { createRng, type Rng } from '@/game/rng'
+import type { Battlefield, EnemyFaction, Tile } from '@/game/types'
 import type { Textures } from './art'
 import { aura, glow } from './drawTiles'
 
 type Context = CanvasRenderingContext2D
+
+function paving(ctx: Context, art: Textures, field: Battlefield) {
+  // Packed earth in the yards. Clip one continuous cobbled surface to the
+  // whole street network so bends, crossings and wider squares have no seams.
+  ctx.fillStyle = '#96795180'
+  ctx.fillRect(0, 0, COLS, ROWS)
+  ctx.save()
+  ctx.beginPath()
+  for (const cell of field.road) ctx.rect(col(cell), row(cell), 1, 1)
+  ctx.clip()
+  ctx.fillStyle = '#ab9572'
+  ctx.fillRect(0, 0, COLS, ROWS)
+  ctx.globalAlpha = 0.7
+  const rng = createRng(field.seed)
+  for (let y = 0; y < ROWS; y += 0.5) {
+    for (let x = -rng.next(); x < COLS; x += 1.25) {
+      // Only the stone centre of the road strip, without its grassy verges.
+      ctx.drawImage(art.road, 1, 4, 36, 14, x, y, 1.26, 0.51)
+    }
+  }
+  ctx.restore()
+
+  // Kerbs and a short cast shadow follow only the outer edges of the blocks.
+  ctx.save()
+  ctx.beginPath()
+  for (const cell of field.blocked) ctx.rect(col(cell), row(cell), 1, 1)
+  ctx.lineJoin = 'round'
+  ctx.lineWidth = 0.32
+  ctx.strokeStyle = '#17131566'
+  ctx.stroke()
+  ctx.lineWidth = 0.18
+  ctx.strokeStyle = '#baa782'
+  ctx.stroke()
+  ctx.lineWidth = 0.13
+  ctx.strokeStyle = '#4e4337'
+  ctx.stroke()
+  ctx.fillStyle = '#080b13'
+  ctx.fill()
+  ctx.restore()
+}
+
+function roof(ctx: Context, art: Textures, rng: Rng, cell: number, w: number, h: number) {
+  ctx.save()
+  ctx.translate(col(cell) + w / 2, row(cell) + h / 2)
+  if (h > w) ctx.rotate(-Math.PI / 2)
+  const length = Math.max(w, h) - 0.08
+  const depth = Math.min(w, h) - 0.08
+  ctx.translate(-length / 2, -depth / 2)
+
+  if (w === h) {
+    // Hipped slate roof and masonry below the eaves, without the Keep towers.
+    ctx.drawImage(art.keep, 38, 29, 68, 76, 0, 0, length, depth)
+  } else {
+    // Pair the barracks' dormered frontage with a shorter, shaded back pitch.
+    ctx.save()
+    ctx.translate(0, 0.36)
+    ctx.scale(1, -1)
+    ctx.drawImage(art.barracks, 15, 14, 109, 26, 0, 0, length, 0.36)
+    ctx.fillStyle = '#10182b66'
+    ctx.fillRect(0, 0, length, 0.36)
+    ctx.restore()
+    ctx.drawImage(art.barracks, 15, 11, 109, 44, 0, 0.33, length, depth - 0.33)
+  }
+  // Weathered copper, brick and slate, retaining the painted tile highlights.
+  ctx.globalCompositeOperation = 'color'
+  ctx.fillStyle = rng.pick(['#924b32aa', '#726253bb', '#41596acc', '#535c55bb'])
+  ctx.fillRect(0, 0, length, depth)
+  ctx.globalCompositeOperation = 'source-over'
+  if (rng.next() < 0.35) {
+    ctx.drawImage(art.house, 63, 6, 15, 35, 0.1 + rng.next() * (length - 0.4), 0, 0.17, 0.4)
+  }
+  ctx.restore()
+}
+
+function cityBlocks(ctx: Context, art: Textures, field: Battlefield) {
+  const rng = createRng(field.seed)
+  const lots = new Set(field.blocked)
+  // Pack the solid footprint in reading order. Never bridge an alley, even
+  // where the end of a row and the start of the next are both built up.
+  for (let cell = 0; cell < COLS * ROWS; cell++) {
+    if (!lots.has(cell)) continue
+    const across = col(cell) + 1 < COLS && lots.has(cell + 1)
+    const down = lots.has(cell + COLS)
+    let w = 1
+    let h = 1
+    if (across && down && lots.has(cell + COLS + 1) && rng.next() < 0.45) {
+      w = h = 2
+    } else if (across && (!down || rng.next() < 0.5)) {
+      w = col(cell) + 2 < COLS && lots.has(cell + 2) ? 3 : 2
+    } else if (down) {
+      h = lots.has(cell + 2 * COLS) ? 3 : 2
+    }
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) lots.delete(cell + x + y * COLS)
+    }
+    roof(ctx, art, rng, cell, w, h)
+  }
+}
+
+function streetMouths(ctx: Context, art: Textures, entries: number[], faction?: EnemyFaction) {
+  const color = faction ? aura[faction] : '#ff6936'
+  for (const [index, cell] of entries.entries()) {
+    const x = col(cell) + 0.5
+    const main = index === 0
+    if (faction) {
+      ctx.save()
+      ctx.globalAlpha = main ? 0.7 : 0.5
+      ctx.drawImage(art[`${faction}Fog`], x - 1, -0.4, 2, 1)
+      ctx.restore()
+    }
+    glow(ctx, x, 0, main ? 1.25 : 0.85, color, 0.7)
+    for (const side of [-1, 1]) {
+      const post = x + side * 0.46
+      ctx.drawImage(art.arm, post - 0.11, -0.04, 0.22, main ? 0.45 : 0.32)
+      glow(ctx, post, 0.1, 0.32, color, 1)
+      glow(ctx, post, 0.1, 0.1, '#fff4cf', 1)
+    }
+  }
+}
+
+function stronghold(ctx: Context, art: Textures, id: string, cell: number) {
+  const x = col(cell) + 0.5
+  const y = row(cell) + 0.5
+  glow(ctx, x, y, 1.55, '#ffac32', 0.8)
+  ctx.fillStyle = '#ffcf71'
+  ctx.fillRect(x - 0.5, y - 0.5, 1, 1)
+  ctx.fillStyle = '#382419'
+  ctx.fillRect(x - 0.45, y - 0.45, 0.9, 0.9)
+  ctx.drawImage(art[id] ?? art.house, x - 0.56, y - 0.69, 1.12, 1.13)
+  for (const dx of [-0.44, 0.44]) {
+    glow(ctx, x + dx, y + 0.37, 0.55, '#ff8316', 0.85)
+    glow(ctx, x + dx, y + 0.37, 0.14, '#fff6ba', 1)
+  }
+}
 
 // Join adjacent road cells at their centres, including bends and branches.
 function roads(ctx: Context, art: Textures, cells: number[]) {
@@ -63,8 +198,12 @@ export function drawBattleMap(
       ctx.drawImage(art.earth, x, y, 3.03, 3.03)
     }
   }
-  if (!wall) roads(ctx, art, field.road)
-  if (faction) {
+  const entries = wall ? undefined : field.entries
+  if (entries) {
+    paving(ctx, art, field)
+    cityBlocks(ctx, art, field)
+  } else if (!wall) roads(ctx, art, field.road)
+  if (faction && !entries) {
     ctx.save()
     ctx.globalAlpha = 0.65
     for (let x = 0; x < COLS; x += 4) ctx.drawImage(art[`${faction}Fog`], x, -1, 4, 2)
@@ -76,6 +215,12 @@ export function drawBattleMap(
   shade.addColorStop(1, '#030914ad')
   ctx.fillStyle = shade
   ctx.fillRect(0, 0, COLS, ROWS)
+
+  if (entries) {
+    streetMouths(ctx, art, entries, faction)
+    stronghold(ctx, art, tile.def.id, objective)
+    return
+  }
 
   for (const cell of blocked) {
     const x = col(cell) + 0.5

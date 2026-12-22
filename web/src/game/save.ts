@@ -8,7 +8,7 @@ import type { GameState } from './types'
 
 const SAVE_KEY = 'kingdom_defense.save'
 /** Bump whenever the saved shape changes and add a migration from the previous version. */
-export const SAVE_VERSION = 15
+export const SAVE_VERSION = 16
 /** Longest a change waits before it is saved. */
 export const SAVE_DELAY_MS = 1500
 
@@ -37,6 +37,8 @@ const MIGRATIONS: Record<number, (state: unknown) => unknown> = {
   13: (state) => state,
   // Fill squad rosters after the battlefield has been restored.
   14: (state) => state,
+  // Preserve open terrain and positions. Only newly generated fields have street entrances.
+  15: (state) => state,
 }
 
 function migrateSquads(state: GameState) {

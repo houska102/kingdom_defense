@@ -40,22 +40,34 @@ const fighting = computed(() => props.attack.status === 'fighting')
 const assigned = computed(() => unitsOnAttack(props.attack.id))
 const roster = computed(() => [...assigned.value, ...unitsAvailableFor(props.attack.id)])
 const selectedId = ref<string>()
+const placedArcher = ref<string>()
 const selected = computed(() => (selectedId.value ? unitById(selectedId.value) : undefined))
 const assignment = computed(() => (selected.value ? attackOfUnit(selected.value.id) : undefined))
 
 watch([() => props.attack.id, () => state.paused], ([id, paused], [oldId]) => {
-  if (id !== oldId || !paused) selectedId.value = undefined
+  if (id !== oldId || !paused) {
+    selectedId.value = undefined
+    placedArcher.value = undefined
+  }
 })
 
 function selectUnit(id: string) {
   if (isUnitLocked(id)) return
   pause()
+  placedArcher.value = undefined
   selectedId.value = selectedId.value === id ? undefined : id
 }
 
 function place(cell: number) {
-  if (!selected.value || !state.paused) return
-  assignUnit(selected.value.id, props.attack.id, cell)
+  const unit = selected.value
+  if (!unit || !state.paused) return
+  assignUnit(unit.id, props.attack.id, cell)
+  if (
+    tile.value?.field?.entries &&
+    unit.def.ammo &&
+    props.attack.raid?.defenders[unit.id]?.cell === cell
+  )
+    placedArcher.value = unit.id
   selectedId.value = undefined
 }
 
@@ -89,6 +101,7 @@ function recall() {
             :tile="tile"
             :attack="attack"
             :selected="selectedId"
+            :placed="placedArcher"
             @place="place"
             @select="selectUnit"
           />
@@ -96,6 +109,21 @@ function recall() {
         <p v-if="tile.field?.wall">
           Guard the marked ladder tops. Squads take <strong>50% less damage</strong> on the parapet
           and in both rows behind it.
+        </p>
+        <p v-else-if="tile.field?.entries" aria-live="polite">
+          <template v-if="selected?.def.ammo">
+            <strong class="lane-key">Blue cells</strong> show clear shots.
+            <span class="pointer-hint">Hover or focus a gold cell to preview firing lanes.</span>
+            <span class="touch-hint">Tap a gold cell to deploy and see firing lanes.</span>
+          </template>
+          <template v-else-if="placedArcher">
+            <strong class="lane-key">Blue cells</strong> show clear shots from this squad’s post.
+            Buildings block arrows.
+          </template>
+          <template v-else>
+            Guard the streets marked by red arrows. +N shows squads waiting to enter. Buildings
+            block arrows.
+          </template>
         </p>
         <p v-else>
           Block the approach with melee squads. Keep archers behind them. Each enemy squad that
@@ -212,6 +240,22 @@ p {
 
 strong {
   color: $color-text;
+}
+
+.lane-key {
+  color: #95ecff;
+}
+
+@media (hover: hover) {
+  .touch-hint {
+    display: none;
+  }
+}
+
+@media (hover: none) {
+  .pointer-hint {
+    display: none;
+  }
 }
 
 .good {

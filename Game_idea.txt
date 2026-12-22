@@ -64,7 +64,14 @@ Tile battlefields:
 - Defend the city generates one persistent 12 x 9 map per building, including prebuilt tiles.
     - The terrain uses a separate seed per cell and never changes campaign rolls. Later raids reuse the same map.
     - The top always faces the attackers. The location label identifies the actual city face or flank.
-    - Ordinary maps have a rear building, a winding road, a clear perimeter and scattered impassable rubble.
+    - Street maps have solid city blocks, cobbled streets, junctions and small courtyards. The gold-framed building at the rear is the objective.
+      Blocks stop movement and arrows. The outer edges are built up so enemies cannot slip around a choke.
+    - Houses and exposed sites have three entrances linked by cross streets. One guard cannot seal every approach.
+      Intermediate sites have a main street and a longer flank. The Keep has a single one-cell choke and a rear square for reserves.
+    - Street layout uses starting defense after upgrades and city effects. Barracks, Watchtowers, Ballista Towers,
+      Militia Centers, Granaries and Trebuchets count as one defense higher for layout only.
+      Outside the House and Keep, zero gives three approaches, 1–3 gives two, and 4+ gives one. Better defenses narrow the approaches.
+      Fortifying a tile or losing defense later does not rebuild the streets. Existing saved open-field maps stay intact.
     - Inspect a peaceful building to see its terrain. Only the visible map draws terrain, units and projectiles.
     - The mini-map uses the city’s painted textures, faction fog, portraits and gold deployment highlights.
 - Deployment (desktop and mobile):
@@ -72,7 +79,8 @@ Tile battlefields:
       A squad occupies one cell, moves and falls back together, and shares its stats. Its size does not multiply damage.
       The initial size is stable across placement changes, forecasts and reloads. HP loss thins the formation; endurance loss does not.
       Surviving cards muster their squad again on the next deployment, keeping the card's remaining HP and endurance.
-    - Select a squad, then click or tap a highlighted empty cell. Ordinary buildings allow the rear six rows, excluding rubble and the objective.
+    - Select a squad, then click or tap a highlighted empty cell. Street maps allow streets and courtyards in the rear six rows, not buildings.
+      With a ranged squad selected, hover or focus a gold cell to preview clear shots in blue. Tapping to place also shows the firing lanes.
     - Select a placed defender to reposition or recall it before Resume. A unit may transfer between incoming fronts.
     - Resume starts all incoming raids and keeps the map open. Switch fronts or press City to return to the city without stopping combat.
     - Selecting a reinforcement pauses for placement. Units already fighting stay locked until their raid ends.
@@ -81,18 +89,27 @@ Tile battlefields:
 - Combat:
     - Each point of effective attack normally creates a raiding squad with 3 HP and 1 breach damage.
       At most 12 enemy squads are active per front. Larger forces concentrate extra power and HP into stronger squads.
+    - On street maps, raiders split between the marked entrances. +N shows how many squads are waiting outside each entrance.
+      Queued squads cannot fight or be shot. Squads enter as space opens and cannot stack or pass through another squad in a choke.
+      Raiders prefer an open route around a defended street. If every route is held, they fight their way through.
     - Squads move one cell per step along reachable routes toward the building. They fight adjacent defenders.
       An enemy squad that reaches the building strikes once and leaves. Building defense is spent once across the whole raid.
       Example: five one-point breaches against defense 3 deal 2 building damage, not zero.
-    - Melee defenders move to intercept nearby enemies. A melee exchange deals defender strength to the raider and costs the defender 1 endurance, then HP.
+    - Melee defenders remember their street post. They hold while an enemy is approaching along that route or queued to enter it.
+      When clear, they pursue reachable flankers through the streets, prioritizing those closest to the objective.
+      They return when their approach is threatened again or the flank clears. Exhaustion takes priority over pursuit.
+    - A melee exchange deals defender strength to the raider and costs the defender 1 endurance, then HP.
       Blows are simultaneous. A killing melee strike can still cost the defender. Actual contact determines who takes hits.
     - At zero endurance, a defender falls back behind allies with endurance. When none remain, exhausted defenders rejoin using HP.
+      Retreat follows walkable streets and can swap a tired guard with a fresh reserve in a narrow alley.
       Retreat does not restore endurance. An exhausted defender fighting alone stays in combat.
-    - Ranged squads fire one volley per city tick at the nearest enemy in range. A volley costs 1 ammo regardless of squad size.
+    - Ranged squads fire one volley per city tick at the nearest visible enemy in range. A volley costs 1 ammo regardless of squad size.
+      On street maps they cannot shoot through buildings, the objective or closed diagonal corners. No clear target means no ammo spent.
       Each volley deals strength plus the ranged bonus. Empty quivers mean melee with no shot bonus.
       Ammunition refills on the next deployment, not on a day change, pause or reload.
     - Merged attacks reinforce the existing party without resetting casualties, ladders or spent building defense.
-    - Saves include terrain, deployment, movement, damage, ammo, fallback and ladders. Older saves keep damage already taken and only the remaining raid.
+    - Saves include terrain, street entrances, queues, original guard posts, movement, damage, ammo, fallback and ladders.
+      Older saves keep damage already taken and only the remaining raid.
 - Wall, Stockade, Bastion and Last Bastion:
     - Six open rows facing the attackers, a continuous walkable parapet across row 7 and two reserve rows.
       No roads, gates, gaps or paths around the ends. Deploy on or behind the wall only.

@@ -157,6 +157,8 @@ export interface Battlefield {
   seed: number
   wall: boolean
   entry: number
+  /** Main street first. Absent on walls and pre-street saves. */
+  entries?: number[]
   objective: number
   blocked: number[]
   road: number[]
@@ -164,6 +166,8 @@ export interface Battlefield {
 
 export interface Defender {
   cell: number
+  /** Original deployment post, retained during pursuit and fallback. */
+  home?: number
   soldiers: number
   ammo?: number
   retreating: boolean
@@ -174,6 +178,8 @@ export interface Defender {
 export interface Raider {
   id: number
   cell: number
+  /** Waiting just off the map at the entrance in `cell`. */
+  queued?: boolean
   soldiers: number
   hp: number
   power: number

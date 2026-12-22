@@ -1,3 +1,4 @@
+import { WIDTH } from './battlefield'
 import { BATTLE_EVENT_DEFS, ENEMY_DEFS, EVENT_DEFS } from './data'
 import type {
   Attack,
@@ -284,7 +285,15 @@ export function isSavedState(value: unknown): value is SavedState {
           typeof f.entry === 'number' &&
           typeof f.objective === 'number' &&
           Array.isArray(f.blocked) &&
-          Array.isArray(f.road))
+          Array.isArray(f.road) &&
+          (f.entries === undefined ||
+            (!f.wall &&
+              Array.isArray(f.entries) &&
+              f.entries[0] === f.entry &&
+              f.entries.every(
+                (c) =>
+                  Number.isInteger(c) && c >= 0 && c < WIDTH && (f.road as number[]).includes(c),
+              ))))
       )
     }) &&
     (value.attacks as unknown[]).every((attack) => {

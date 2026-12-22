@@ -3,17 +3,28 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffe
 import { art, loadTextures, unitArt, type Textures } from '@/canvas/art'
 import { drawBattleMap } from '@/canvas/drawBattleMap'
 import { aura } from '@/canvas/drawTiles'
-import { canDeploy, col, row, HEIGHT, PARAPET, protectedByWall, WIDTH } from '@/game/battlefield'
+import {
+  canDeploy,
+  canShoot,
+  col,
+  row,
+  HEIGHT,
+  PARAPET,
+  protectedByWall,
+  WIDTH,
+} from '@/game/battlefield'
 import { RAIDERS_NAME } from '@/game/data'
 import { maxEndurance } from '@/game/entities'
-import { state, unitsOnAttack } from '@/game/store'
+import { state, unitById, unitsOnAttack } from '@/game/store'
 import type { Attack, Raider, Tile } from '@/game/types'
 
-const props = defineProps<{ tile: Tile; attack?: Attack; selected?: string }>()
+const props = defineProps<{ tile: Tile; attack?: Attack; selected?: string; placed?: string }>()
 const emit = defineEmits<{ place: [cell: number]; select: [unitId: string] }>()
 
 const canvas = ref<HTMLCanvasElement>()
 const visible = ref(false)
+const hovered = ref<number>()
+const focused = ref<number>()
 const width = ref(0)
 const textures = shallowRef<Textures>()
 let intersection: IntersectionObserver
@@ -22,6 +33,10 @@ let inView = false
 
 function syncVisibility() {
   visible.value = inView && !document.hidden
+  if (!visible.value) {
+    hovered.value = undefined
+    focused.value = undefined
+  }
 }
 
 onMounted(() => {
@@ -79,11 +94,20 @@ const ladders = computed(
     })) ?? [],
 )
 
-// Raiders can queue in one cell, especially at a ladder base.
+// Street reserves wait off-map. Ladder stacks, in contrast, are already in play.
+const queued = computed(() => {
+  const counts = new Map<number, number>()
+  for (const enemy of raid.value?.enemies ?? []) {
+    if (enemy.queued) counts.set(enemy.cell, (counts.get(enemy.cell) ?? 0) + 1)
+  }
+  return counts
+})
+
 const alternate = { orcs: 'orcBrawler', demons: 'demonFury', undead: 'specter' }
 const enemies = computed(() => {
   const groups = new Map<number, Raider[]>()
   for (const enemy of raid.value?.enemies ?? []) {
+    if (enemy.queued) continue
     const group = groups.get(enemy.cell)
     if (group) group.push(enemy)
     else groups.set(enemy.cell, [enemy])
@@ -133,6 +157,33 @@ function arrow(from: number, to: number) {
   }
 }
 
+// Keep the last deployment visible for touch users without leaving move mode active.
+const lanes = computed(() => {
+  const field = props.tile.field
+  const id = props.selected ?? props.placed
+  if (!visible.value || !field?.entries || !id || !props.attack) return
+  const def = unitById(id)?.def
+  if (!def?.ammo) return
+  const candidate = props.selected ? (hovered.value ?? focused.value) : undefined
+  const from =
+    candidate !== undefined && canDeploy(props.tile, props.attack, candidate)
+      ? candidate
+      : raid.value?.defenders[id]?.cell
+  if (from === undefined) return
+
+  const clear = new Set<number>()
+  for (let cell = 0; cell < WIDTH * HEIGHT; cell++) {
+    if (cell !== from && !field.blocked.includes(cell) && canShoot(field, from, cell, def))
+      clear.add(cell)
+  }
+  return { from, clear }
+})
+
+function cellLabel(cell: number, label: string) {
+  if (lanes.value?.from === cell) return `${label} · Firing position`
+  return lanes.value?.clear.has(cell) ? `${label} · Clear shot` : label
+}
+
 const rows = computed(() => {
   const { tile, attack, selected } = props
   const field = tile.field!
@@ -140,13 +191,24 @@ const rows = computed(() => {
     Array.from({ length: WIDTH }, (_, x) => {
       const cell = y * WIDTH + x
       const label = [`${String.fromCharCode(65 + x)}${y + 1}`]
-      const entry = field.entry === cell
-      if (entry) label.push('Enemy approach')
+      const entry = field.entries?.includes(cell) ?? field.entry === cell
+      const waiting = entry && field.entries ? queued.value.get(cell) : undefined
+      if (entry) {
+        if (!field.entries) label.push('Enemy approach')
+        else label.push(field.entries[0] === cell ? 'Main enemy entrance' : 'Flank entrance')
+        if (waiting) label.push(`${waiting} enemy ${waiting === 1 ? 'squad' : 'squads'} queued`)
+      }
       if (protectedByWall(field, cell))
         label.push(y === PARAPET ? 'Parapet · 50% cover' : 'Behind ramparts · 50% cover')
-      if (!field.wall && field.objective === cell) label.push(tile.def.name)
-      if (field.blocked.includes(cell)) label.push('Rubble')
-      if (field.road.includes(cell)) label.push('Road')
+      if (field.entries) {
+        if (field.objective === cell) label.push(`Objective: ${tile.def.name}`)
+        else if (field.blocked.includes(cell)) label.push('Building · Blocks movement and shots')
+        else label.push(field.road.includes(cell) ? 'Street' : 'Courtyard')
+      } else {
+        if (!field.wall && field.objective === cell) label.push(tile.def.name)
+        if (field.blocked.includes(cell)) label.push('Rubble')
+        if (field.road.includes(cell)) label.push('Road')
+      }
       for (const ladder of ladders.value) {
         if (ladder.top === cell) label.push(ladder.raised ? 'Raised ladder' : 'Planned ladder')
         if (ladder.cell === cell && ladder.dropped) label.push('Dropped ladder')
@@ -172,7 +234,7 @@ const rows = computed(() => {
       }
       const valid = !!selected && !!attack && canDeploy(tile, attack, cell)
       if (valid) label.push('Deploy here')
-      return { cell, entry, valid, selectable, label: label.join(' · ') }
+      return { cell, entry, waiting, valid, selectable, label: label.join(' · ') }
     }),
   )
 })
@@ -181,6 +243,12 @@ const cursor = ref<number>()
 const tabStop = computed(
   () => cursor.value ?? rows.value.flat().find((c) => c.valid || c.selectable)?.cell ?? 0,
 )
+
+function focusCell(cell: number) {
+  cursor.value = cell
+  focused.value = cell
+  hovered.value = undefined
+}
 
 function navigate(event: KeyboardEvent, cell: number) {
   const x = col(cell)
@@ -281,21 +349,26 @@ function navigate(event: KeyboardEvent, cell: number) {
         >
           <div v-for="(line, y) in rows" :key="y" role="row">
             <button
-              v-for="{ cell, valid, selectable, entry, label } in line"
+              v-for="{ cell, valid, selectable, entry, waiting, label } in line"
               :key="cell"
               role="gridcell"
               type="button"
               :data-cell="cell"
-              :class="{ valid, entry }"
+              :class="{ valid, entry, lane: lanes?.clear.has(cell), origin: lanes?.from === cell }"
               :tabindex="cell === tabStop ? 0 : -1"
-              :title="label"
-              :aria-label="label"
+              :title="cellLabel(cell, label)"
+              :aria-label="cellLabel(cell, label)"
               :aria-disabled="!valid && !selectable"
               :aria-selected="!!selectable && selectable === selected"
-              @focus="cursor = cell"
+              @pointerenter="hovered = $event.pointerType !== 'touch' && valid ? cell : undefined"
+              @pointerleave="hovered = undefined"
+              @focus="focusCell(cell)"
+              @blur="focused = undefined"
               @keydown="navigate($event, cell)"
               @click="selectable ? emit('select', selectable) : valid && emit('place', cell)"
-            />
+            >
+              <span v-if="waiting" class="queue" aria-hidden="true">+{{ waiting }}</span>
+            </button>
           </div>
         </div>
       </template>
@@ -379,6 +452,27 @@ button {
     background: $color-attack;
     clip-path: polygon(0 0, 50% 40%, 100% 0, 50% 100%);
   }
+  &.lane {
+    background: #39cdec55;
+    box-shadow: inset 0 0 0 1px #8deaff99;
+    &.valid {
+      box-shadow: inset 0 0 0 1px #ffda89;
+    }
+  }
+  &.origin {
+    box-shadow:
+      inset 0 0 0 2px #95ecff,
+      inset 0 0 1.5cqw #148aa7;
+  }
+}
+.queue {
+  position: absolute;
+  top: 0;
+  right: 0;
+  padding: 0 0.16em;
+  background: #331d11;
+  color: #ffbb8c;
+  font: 700 clamp(9px, 2cqw, 14px)/1.1 system-ui;
 }
 .piece {
   position: absolute;

@@ -1,4 +1,5 @@
 import {
+  canShoot,
   distance,
   distances,
   neighbors,
@@ -13,6 +14,7 @@ import { RUSH_STRENGTH_FACTOR } from './data'
 import { absorbCost, enemyAttackBonus, enemyPassive } from './enemies'
 import { tileDefense } from './entities'
 import { eventModifiers } from './events'
+import { admitQueues, guardStep, streetAdvance, streetFallback } from './streetCombat'
 import { applyAbsorbed } from './ticks'
 import type { Attack, Battlefield, Defender, Ladder, Raid, Raider, Tile, Unit } from './types'
 
@@ -98,13 +100,23 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
   const columns = Array.from({ length: WIDTH }, (_, i) => i).sort(
     (a, b) => Math.abs(a - field.entry) - Math.abs(b - field.entry),
   )
-  const free = columns.filter((cell) => !enemies.some((e) => e.cell === cell))
+  const entries = field.entries
+  const free = entries
+    ? columns.map((_, i) => entries[(raid.nextId - 1 + i) % entries.length])
+    : columns.filter((cell) => !enemies.some((e) => e.cell === cell))
   let count = Math.min(free.length, WIDTH - enemies.length, change)
   for (const cell of free) {
     if (count <= 0) break
     const power = Math.ceil(change / count--)
     const id = raid.nextId++
-    enemies.push({ id, cell, soldiers: squadSize(id, field.seed), power, hp: power * 3 })
+    enemies.push({
+      id,
+      cell,
+      queued: entries ? true : undefined,
+      soldiers: squadSize(id, field.seed),
+      power,
+      hp: power * 3,
+    })
     change -= power
   }
   if (change > 0) {
@@ -112,6 +124,7 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
     rear.power += change
     rear.hp += 3 * change
   }
+  if (entries) admitQueues(enemies, new Set(Object.values(raid.defenders).map((d) => d.cell)))
   if (!field.wall) return
   if (raid.step) {
     recoverLadders(raid)
@@ -234,6 +247,15 @@ function retreat(field: Battlefield, fighters: Fighter[], occupied: Set<number>)
   for (const { unit, post } of fighters) {
     post.retreating = !unit.endurance && fresh.length > 0
     if (!post.retreating) continue
+    if (field.entries) {
+      streetFallback(
+        field,
+        post,
+        fresh.map((f) => f.post),
+        occupied,
+      )
+      continue
+    }
     const cover = nearest(fresh, (f) => distance(post.cell, f.post.cell))!
     const back = Math.min(8, row(cover.post.cell) + 1)
     const spots = Array.from({ length: WIDTH }, (_, x) => back * WIDTH + x).filter(
@@ -265,24 +287,31 @@ export function advanceRaid(attack: Attack, tile: Tile, units: Unit[], ctx: Raid
     const fighters = living.map((unit) => ({ unit, post: raid.defenders[unit.id] }))
     const occupied = new Set(fighters.map((f) => f.post.cell))
     if (!field.wall) occupied.add(field.objective)
+    if (field.entries) {
+      for (const enemy of raid.enemies) occupied.add(enemy.cell)
+      for (const entry of field.entries) occupied.add(entry)
+    }
     retreat(field, fighters, occupied)
     const active = fighters.filter((f) => !f.post.retreating)
     const retaliation = new Map<number, Fighter>()
     for (const fighter of active) {
       const { unit, post } = fighter
-      const target = nearest(raid.enemies, (e) =>
-        e.hp <= 0
-          ? Infinity
-          : inReach(field, raid.ladders, e, post.cell)
-            ? -1
-            : distance(post.cell, e.cell),
-      )
-      if (!target) break
+      if (post.ammo && step) continue
+      const target = nearest(raid.enemies, (e) => {
+        if (e.hp <= 0 || e.queued) return Infinity
+        if (post.ammo && !canShoot(field, post.cell, e.cell, unit.def)) return Infinity
+        return inReach(field, raid.ladders, e, post.cell) ? -1 : distance(post.cell, e.cell)
+      })
+      if (!post.ammo && field.entries) {
+        const before = post.cell
+        guardStep(field, post, raid.enemies, occupied)
+        if (post.cell !== before || !target || !inReach(field, raid.ladders, target, post.cell))
+          continue
+      }
+      if (!target) continue
       let strength = Math.max(0, unitStrength(unit, living, ctx) + rules.bonus)
       if (attack.rushed?.includes(unit.id)) strength = Math.ceil(strength * RUSH_STRENGTH_FACTOR)
       if (post.ammo) {
-        if (step || distance(post.cell, target.cell) > (unit.def.id === 'longbowmen' ? 11 : 8))
-          continue
         post.ammo--
         raid.shots.push({ from: post.cell, to: target.cell, soldiers: post.soldiers })
         const passive = unit.def.passive
@@ -308,10 +337,20 @@ export function advanceRaid(attack: Attack, tile: Tile, units: Unit[], ctx: Raid
       target.hp -= strength
       if (target.hp <= 0) stopped += target.power
     }
+    const advance = field.entries
+      ? streetAdvance(
+          field,
+          fighters.map((f) => f.post),
+          raid.enemies,
+        )
+      : undefined
     for (const enemy of raid.enemies) {
+      if (enemy.queued) continue
       const defender =
         retaliation.get(enemy.id) ??
-        active.find((f) => f.unit.health > 0 && inReach(field, raid.ladders, enemy, f.post.cell))
+        active.find((f) => f.unit.health > 0 && inReach(field, raid.ladders, enemy, f.post.cell)) ??
+        (advance &&
+          fighters.find((f) => f.unit.health > 0 && distance(enemy.cell, f.post.cell) === 1))
       if (defender && (enemy.hp > 0 || retaliation.has(enemy.id))) {
         hit(defender, field, absorbCost(attack))
         hits.set(defender.unit.id, (hits.get(defender.unit.id) ?? 0) + 1)
@@ -327,11 +366,14 @@ export function advanceRaid(attack: Attack, tile: Tile, units: Unit[], ctx: Raid
         tile.health -= damage
         attack.tileDamageDealt += damage
         enemy.hp = 0
+      } else if (advance) {
+        advance(enemy)
       } else {
         enemy.cell = move(field, enemy.cell, field.objective)
       }
     }
     raid.enemies = raid.enemies.filter((e) => e.hp > 0)
+    if (field.entries) admitQueues(raid.enemies, new Set(fighters.map((f) => f.post.cell)))
     if (field.wall) recoverLadders(raid)
   }
   attack.elapsed++
