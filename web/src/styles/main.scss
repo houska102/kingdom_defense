@@ -1,10 +1,22 @@
 @use 'variables' as *;
 @use 'panel';
 
+:root {
+  color-scheme: dark;
+  --ui-scale: 1;
+
+  @media (min-width: $mobile-max + 1) {
+    /* tan(atan2(a, b)) gives a unitless a/b even without CSS typed division. */
+    --ui-scale: clamp(0.88, min(tan(atan2(100vw, 1024px)), tan(atan2(100dvh, 626px))), 1.3);
+  }
+}
+
 *,
 *::before,
 *::after {
   box-sizing: border-box;
+  scrollbar-width: thin;
+  scrollbar-color: #69583e transparent;
 }
 
 body {
@@ -13,4 +25,9 @@ body {
   background: $color-bg;
   color: $color-text;
   font-family: system-ui, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid $color-undead;
+  outline-offset: 1px;
 }

@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import CityGrid from '@/components/board/CityGrid.vue'
-import SetupHint from '@/components/board/SetupHint.vue'
 import GameHeader from '@/components/layout/GameHeader.vue'
-import TimeControls from '@/components/layout/TimeControls.vue'
 import TileInfoModal from '@/components/modals/TileInfoModal.vue'
 import DefendModal from '@/components/mobile/DefendModal.vue'
 import AttackPanel from '@/components/panels/AttackPanel.vue'
 import BattleEventsPanel from '@/components/panels/BattleEventsPanel.vue'
 import GameOver from '@/components/panels/GameOver.vue'
 import TilePalette from '@/components/panels/TilePalette.vue'
+import TilePreview from '@/components/panels/TilePreview.vue'
 import TreasuryPanel from '@/components/panels/TreasuryPanel.vue'
 import TurnLog from '@/components/panels/TurnLog.vue'
 import UnlocksPanel from '@/components/panels/UnlocksPanel.vue'
@@ -47,57 +46,50 @@ const {
   setupHighlight: () => (state.selectedTileDefId ? 'empty' : 'filled'),
 })
 
-const BOARD_WIDTHS: Record<number, number> = { 4: 600, 5: 690, 6: 760 }
-const boardWidth = computed(() => `${BOARD_WIDTHS[state.gridSize] ?? 600}px`)
+const inspectedCell = ref<number | null>(null)
+const inspectedTile = computed(() =>
+  inspectedCell.value === null ? undefined : tileAt(inspectedCell.value),
+)
 </script>
 
 <template>
-  <main class="app" :class="{ wide: !cityOver }">
-    <GameHeader />
+  <main class="app">
+    <GameHeader desktop>
+      <TreasuryPanel v-if="inBattle" />
+      <p v-else>{{ state.gold }} gold</p>
+      <UnlocksPanel v-if="!cityOver" />
+      <TurnLog />
+    </GameHeader>
 
-    <div
-      class="layout"
-      :class="{ 'with-units': !cityOver }"
-      :style="{ '--board-width': boardWidth }"
-    >
-      <div class="board">
-        <CityGrid :highlight="gridHighlight" @cell-click="onCellClick" />
-        <SetupHint v-if="state.phase === 'setup'" />
-        <div v-else-if="tileTargeting" class="panel targeting">
-          <p class="hint">{{ state.pendingCard?.name }}: click a standing tile.</p>
-          <button class="btn secondary" @click="cancelPendingCard">Cancel</button>
-        </div>
-      </div>
-
-      <div v-if="!cityOver" class="units">
+    <div class="layout" :class="{ finished: cityOver }">
+      <aside v-if="!cityOver" class="frame units" aria-label="Garrison and battle events">
         <UnitPicker v-if="state.phase === 'setup'" />
         <UnitRoster v-else />
+        <BattleEventsPanel />
+      </aside>
+
+      <div class="board">
+        <CityGrid
+          :highlight="gridHighlight"
+          @cell-click="onCellClick"
+          @inspect="inspectedCell = $event"
+        />
       </div>
 
-      <aside class="side">
-        <section v-if="inBattle" class="panel">
-          <TimeControls />
-        </section>
-
-        <BattleEventsPanel v-if="!cityOver" />
-
-        <template v-if="state.phase === 'setup'">
-          <TilePalette />
-          <button class="btn" :disabled="!canStartCity()" @click="startCity">
+      <GameOver v-if="cityOver" />
+      <aside v-else class="frame side" aria-label="City orders">
+        <div v-if="tileTargeting" class="targeting">
+          <p class="hint">{{ state.pendingCard?.name }}: click a standing tile.</p>
+          <button class="btn secondary" @click="cancelPendingCard">Cancel</button>
+          <TilePreview v-if="inspectedTile" :tile="inspectedTile" />
+        </div>
+        <template v-else-if="state.phase === 'setup'">
+          <TilePalette :inspected="inspectedTile" />
+          <button class="btn defend" :disabled="!canStartCity()" @click="startCity">
             Defend the city
           </button>
         </template>
-
-        <template v-else-if="inBattle">
-          <TreasuryPanel />
-          <AttackPanel @select="defendAttackId = $event" />
-        </template>
-
-        <GameOver v-else />
-
-        <UnlocksPanel v-if="!cityOver" />
-
-        <TurnLog />
+        <AttackPanel v-else :inspected="inspectedTile" @select="defendAttackId = $event" />
       </aside>
     </div>
   </main>
@@ -110,93 +102,69 @@ const boardWidth = computed(() => `${BOARD_WIDTHS[state.gridSize] ?? 600}px`)
 @use '@/styles/variables' as *;
 
 .app {
-  max-width: 1200px;
+  /* The square board limits the width of all three columns on wide screens. */
+  --board-size: clamp(500px, 100dvh - #{ui(60)}, 1024px);
+  max-width: calc(var(--board-size) * 972 / 566 + ui(52));
   margin: 0 auto;
-  padding: $spacing * 4;
-
-  &.wide {
-    max-width: 1700px;
-  }
+  padding: 0 ui(14) ui(12);
 }
 
 .layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 400px;
-  gap: $spacing * 3;
+  grid-template-columns: 203fr minmax(0, 566fr) 203fr;
+  gap: ui(12);
+  margin-top: ui(7);
 
-  @media (max-width: $mobile-max) {
-    grid-template-columns: 1fr;
+  &.finished {
+    grid-template-columns: minmax(0, 566fr) minmax(400px, 418fr);
+    align-items: start;
   }
 }
 
-.layout.with-units {
-  grid-template-columns: minmax(0, 1fr) minmax(0, calc(var(--board-width) + 48px)) 380px;
-  align-items: start;
+.board {
+  aspect-ratio: 1;
+  width: 100%;
+}
 
-  .units {
-    grid-row: 1;
-    grid-column: 1;
-  }
+.frame {
+  /* Later cities can have many more cards. Only the board sets the row height. */
+  contain: size;
+  overflow: auto;
+  padding: ui(10);
+  border: 1px solid $color-border;
+  $corner: url("data:image/svg+xml,%3Csvg viewBox='0 0 5 5' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath fill='%23e8b55b' d='M2.5 0 5 2.5 2.5 5 0 2.5Z'/%3E%3C/svg%3E");
+  background:
+    $corner left top no-repeat,
+    $corner right top no-repeat,
+    $corner left bottom no-repeat,
+    $corner right bottom no-repeat,
+    $color-surface;
+  background-size: ui(5) ui(5);
+  outline: 1px solid rgba($color-border, 0.3);
+  outline-offset: -4px;
+}
 
-  .board {
-    position: sticky;
-    top: $spacing * 2;
-    grid-row: 1;
-    grid-column: 2;
-  }
-
-  .side {
-    grid-row: 1;
-    grid-column: 3;
-  }
-
-  @media (max-width: 1350px) {
-    grid-template-columns: minmax(0, 1fr) 380px;
-
-    .board {
-      position: static;
-      grid-row: 1;
-      grid-column: 1;
-    }
-
-    .units {
-      grid-row: 2;
-      grid-column: 1;
-    }
-
-    .side {
-      grid-row: 1 / span 2;
-      grid-column: 2;
-    }
-  }
-
-  @media (max-width: $mobile-max) {
-    grid-template-columns: 1fr;
-
-    .units,
-    .board,
-    .side {
-      grid-column: auto;
-      grid-row: auto;
-    }
-  }
+.units {
+  padding-top: ui(14);
 }
 
 .side {
   display: flex;
   flex-direction: column;
-  gap: $spacing * 2;
+  padding-bottom: ui(19);
+}
+
+.defend {
+  flex: none;
+  height: ui(40);
+  margin: auto ui(3) 0;
+  padding: 0;
+  background: #342719;
+  font-size: ui(15);
 }
 
 .targeting {
-  display: flex;
-  align-items: center;
-  gap: $spacing;
-  margin-top: $spacing * 2;
-
-  .hint {
-    flex: 1;
-    margin: 0;
-  }
+  padding: ui(4);
+  font-size: ui(14);
 }
 </style>

@@ -4,14 +4,18 @@ import { state } from '@/game/store'
 </script>
 
 <template>
-  <section v-if="state.battleEvents.length" class="panel">
-    <h2>Battle omens</h2>
-    <ul class="events">
-      <li v-for="event in state.battleEvents" :key="event.id" :class="event.good ? 'good' : 'bad'">
-        <div class="title">{{ event.title }}</div>
-        <div class="effect">{{ describeBattleEffect(event.effect) }}</div>
-      </li>
-    </ul>
+  <section v-if="state.battleEvents.length" class="events">
+    <h2>Battle events</h2>
+    <details v-for="event in state.battleEvents" :key="event.id">
+      <summary
+        :class="{ good: event.good }"
+        :title="describeBattleEffect(event.effect)"
+        @keydown.space.stop
+      >
+        {{ event.title }}
+      </summary>
+      <p>{{ describeBattleEffect(event.effect) }}</p>
+    </details>
   </section>
 </template>
 
@@ -19,43 +23,61 @@ import { state } from '@/game/store'
 @use '@/styles/variables' as *;
 
 .events {
-  display: flex;
-  flex-direction: column;
-  gap: $spacing;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  margin: ui(20) ui(5) 0;
+  padding-top: ui(13);
+  border-top: 1px solid $color-border;
+  font-size: ui(11.5);
+  line-height: 1.25;
+
+  @media (min-width: $mobile-max + 1) {
+    &:has(details:nth-of-type(3)) summary {
+      padding-block: ui(5);
+    }
+  }
 }
 
-li {
-  padding: $spacing;
-  border-left: 3px solid $color-border;
-  border-radius: $radius;
-  background: $color-surface-raised;
+h2 {
+  margin: 0 0 ui(7);
+  font: 400 ui(17) / 1.2 $font-display;
+}
+
+summary {
+  padding-block: ui(7);
+  color: $color-attack;
+  list-style: none;
+  cursor: pointer;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
 
   &.good {
-    border-color: $color-health;
-
-    .effect {
-      color: $color-health;
-    }
+    color: $color-health;
   }
 
-  &.bad {
-    border-color: $color-attack;
-
-    .effect {
-      color: $color-attack;
-    }
+  &:hover,
+  details[open] & {
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
   }
 }
 
-.title {
-  font-weight: 700;
-  color: $color-accent;
+p {
+  margin: 0 0 ui(6);
+  color: $color-muted;
 }
 
-.effect {
-  font-size: 13px;
+@media (max-width: $mobile-max) {
+  .events {
+    margin: 0;
+    padding: 0;
+    border: none;
+    font-size: 14px;
+  }
+
+  summary {
+    list-style: revert;
+    padding-block: 12px;
+  }
 }
 </style>

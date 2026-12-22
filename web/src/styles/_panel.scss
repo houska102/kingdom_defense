@@ -2,13 +2,14 @@
 
 .panel {
   padding: $spacing * 2;
+  border: 1px solid $color-border;
   border-radius: $radius;
   background: $color-surface;
 
   h2 {
     margin: 0 0 $spacing;
-    font-size: 16px;
-    color: $color-accent;
+    font: 400 20px/1.2 $font-display;
+    color: $color-text;
   }
 
   .hint {
@@ -20,21 +21,30 @@
 
 .btn {
   padding: $spacing $spacing * 2;
-  border: none;
+  border: 1px solid #edbd66;
   border-radius: $radius;
-  background: $color-accent;
-  color: $color-bg;
-  font: inherit;
-  font-weight: 700;
+  background: #8b582b;
+  box-shadow:
+    inset 0 0 0 2px #342518,
+    inset 0 0 0 3px #c49454;
+  color: #fff0d7;
+  font: 400 16px/1.25 $font-display;
+  text-shadow: 0 1px 2px #160e07;
   cursor: pointer;
 
+  &:enabled:hover {
+    filter: brightness(1.18);
+  }
+
   &:disabled {
-    opacity: 0.4;
+    opacity: 0.55;
     cursor: default;
   }
 
   &.secondary {
+    border-color: $color-border;
     background: $color-surface-raised;
+    box-shadow: none;
     color: $color-text;
   }
 }
@@ -50,7 +60,7 @@
   flex-direction: column;
   gap: 2px;
   padding: $spacing;
-  border: 2px solid $color-border;
+  border: 1px solid $color-border;
   border-radius: $radius;
   background: $color-surface-raised;
   color: $color-text;

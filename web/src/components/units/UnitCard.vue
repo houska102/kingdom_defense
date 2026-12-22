@@ -1,20 +1,24 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { describeUnitPassive, maxEndurance } from '@/game/entities'
 import { attackOfUnit, isRushed, remainingPreview, state, tileById } from '@/game/store'
 import type { Unit } from '@/game/types'
-import StatBar from '@/components/shared/StatBar.vue'
+import UnitPortrait from './UnitPortrait.vue'
 
 const props = defineProps<{ unit: Unit; targeting: boolean }>()
 
-const inBattle = computed(() => state.phase === 'battle' || state.phase === 'draft')
-
-const attack = computed(() => (inBattle.value ? attackOfUnit(props.unit.id) : undefined))
-const assignedTileName = computed(() =>
-  attack.value ? (tileById(attack.value.tileId)?.def.name ?? '?') : undefined,
-)
+const attack = computed(() => attackOfUnit(props.unit.id))
+const tile = computed(() => (attack.value ? tileById(attack.value.tileId) : undefined))
+const position = computed(() => {
+  if (!tile.value) return '?'
+  const { cell } = tile.value
+  const column = String.fromCharCode(65 + (cell % state.gridSize))
+  return `${column}${Math.floor(cell / state.gridSize) + 1}`
+})
 const ticksLeft = computed(() =>
   attack.value?.status === 'fighting' ? attack.value.duration - attack.value.elapsed : undefined,
+)
+const details = computed(() =>
+  [tile.value?.def.name, props.unit.def.description].filter(Boolean).join(' · '),
 )
 
 /** Damage this unit still takes from its fight with the current assignments. */
@@ -27,104 +31,46 @@ const dies = computed(() => !!damage.value && damage.value.healthLoss >= props.u
 </script>
 
 <template>
-  <button
-    class="item unit"
-    :class="{
-      targeting,
-      assigned: !!assignedTileName,
-    }"
+  <UnitPortrait
+    :def="unit.def"
+    :unit="unit"
+    :interactive="targeting"
+    :damage="damage"
+    :rushed="isRushed(unit.id)"
+    :title="details"
+    :aria-description="targeting ? undefined : details"
   >
-    <span class="title">
-      {{ unit.def.name }} <span class="count">STR {{ unit.def.strength }}</span>
-      <span v-if="inBattle && isRushed(unit.id)" class="rushed" title="Rushed in, half strength">
-        ½
+    <span v-if="attack" class="assigned">
+      {{ ticksLeft === undefined ? 'Defending' : 'Holding' }} {{ position }}
+      <template v-if="targeting">{{ tile?.def.name }}</template>
+      <template v-if="ticksLeft !== undefined">
+        · {{ ticksLeft }} {{ ticksLeft === 1 ? 'tick' : 'ticks' }}
+      </template>
+    </span>
+    <span v-else>Ready</span>
+    <template #notes>
+      <span v-if="targeting && damage && damage.absorbed > 0" class="incoming">
+        −{{ damage.enduranceLoss }} END · −{{ damage.healthLoss }} HP
       </span>
-      <span v-if="assignedTileName && ticksLeft !== undefined" class="badge fighting">
-        Fighting at {{ assignedTileName }}, {{ ticksLeft }} {{ ticksLeft === 1 ? 'tick' : 'ticks' }}
-      </span>
-      <span v-else-if="assignedTileName" class="badge">Defending {{ assignedTileName }}</span>
-      <span v-else-if="inBattle" class="badge resting">Resting</span>
-    </span>
-    <StatBar
-      :value="unit.health"
-      :max="unit.def.health"
-      kind="health"
-      :threat="damage?.healthLoss"
-    />
-    <StatBar
-      :value="unit.endurance"
-      :max="maxEndurance(unit, state.fallenUnits)"
-      kind="endurance"
-      :threat="damage?.enduranceLoss"
-    />
-    <span v-if="damage && damage.absorbed > 0" class="incoming" :class="{ dies }">
-      Takes -{{ damage.enduranceLoss }} end, -{{ damage.healthLoss }} hp
-      <strong v-if="dies"> - will die!</strong>
-    </span>
-    <span v-if="unit.def.passive" class="passive">
-      {{ describeUnitPassive(unit.def.passive) }}
-    </span>
-  </button>
+      <strong v-if="dies" class="dies">Will die!</strong>
+    </template>
+  </UnitPortrait>
 </template>
 
 <style lang="scss" scoped>
 @use '@/styles/variables' as *;
 
-.unit {
-  gap: 4px;
+.assigned,
+.incoming {
+  color: $color-accent;
+}
 
-  &.assigned {
-    border-left: 6px solid $color-health;
-    background: rgba($color-health, 0.12);
-  }
+.incoming,
+.dies {
+  grid-column: 1 / -1;
+}
 
-  &.targeting:not(:disabled):hover {
-    border-color: $color-accent;
-  }
-
-  .title {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .incoming {
-    font-size: 12px;
-    color: $color-accent;
-
-    &.dies {
-      color: $color-attack;
-    }
-  }
-
-  .passive {
-    font-size: 12px;
-    color: $color-accent;
-  }
-
-  .rushed {
-    color: $color-danger;
-    font-weight: 700;
-  }
-
-  .badge {
-    margin-left: auto;
-    padding: 1px 8px;
-    border-radius: 999px;
-    background: $color-health;
-    color: $color-bg;
-    font-size: 11px;
-    font-weight: 700;
-
-    &.fighting {
-      background: $color-attack;
-      color: $color-text;
-    }
-
-    &.resting {
-      background: $color-surface;
-      color: $color-muted;
-    }
-  }
+.dies {
+  color: $color-attack;
 }
 </style>

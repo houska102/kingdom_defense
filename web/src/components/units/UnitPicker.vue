@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { isFreePick, upkeepOf } from '@/game/campaign'
+import { isFreePick } from '@/game/campaign'
 import type { UnitDef } from '@/game/types'
 import {
   canPickUnit,
@@ -11,6 +11,8 @@ import {
   pickUnit,
   unpickUnit,
 } from '@/game/store'
+import GarrisonList from './GarrisonList.vue'
+import UnitPortrait from './UnitPortrait.vue'
 
 /** One entry per unit type, with how many copies the pool holds. */
 const entries = computed(() => {
@@ -20,105 +22,114 @@ const entries = computed(() => {
     if (entry) entry.copies++
     else byId.set(def.id, { def, copies: 1 })
   }
-  return [...byId.values()]
+  return [...byId.values()].map(({ def, copies }) => ({
+    def,
+    copies,
+    picked: pickedCopies(def.id),
+    pickable: canPickUnit(def),
+  }))
 })
 </script>
 
 <template>
-  <section class="panel">
-    <h2>Garrison ({{ pickedCount() }}/{{ garrisonPicks() }})</h2>
-    <div class="list">
-      <div
-        v-for="{ def, copies } in entries"
-        :key="def.id"
-        class="item"
-        :class="{
-          selected: pickedCopies(def.id) > 0,
-          pickable: canPickUnit(def),
-          unavailable: pickedCopies(def.id) === 0 && !canPickUnit(def),
-        }"
-        role="button"
-        :tabindex="canPickUnit(def) ? 0 : -1"
-        :aria-disabled="!canPickUnit(def)"
+  <GarrisonList :summary="`${pickedCount()} / ${garrisonPicks()} selected`">
+    <div
+      v-for="{ def, copies, picked, pickable } in entries"
+      :key="def.id"
+      class="entry"
+      :title="def.description"
+    >
+      <UnitPortrait
+        :def="def"
+        interactive
+        :class="{ selected: picked > 0, unavailable: !picked && !pickable }"
+        :disabled="!pickable"
+        :aria-description="def.description"
         @click="pickUnit(def.id)"
-        @keydown.enter.prevent="pickUnit(def.id)"
-        @keydown.space.prevent="pickUnit(def.id)"
       >
-        <span class="title">
-          {{ def.name }}
-          <span v-if="isFreePick(def)" class="tag">free, {{ upkeepOf(def) }} gold/day</span>
+        <span v-if="isFreePick(def)" class="upkeep">Free pick</span>
+        <span>
+          <template v-if="picked">Selected</template>
+          <template v-else-if="pickable">Select</template>
+          <template v-else>{{ isFreePick(def) ? 'Needs gold' : 'No picks left' }}</template>
+          <template v-if="copies > 1"> · {{ picked }}/{{ copies }}</template>
         </span>
-        <span class="stats"
-          >STR {{ def.strength }} / HP {{ def.health }} / END {{ def.endurance }}</span
-        >
-        <span class="desc">{{ def.description }}</span>
-        <div class="footer">
-          <span class="picked">{{ pickedCopies(def.id) }}/{{ copies }}</span>
-          <button
-            v-if="pickedCopies(def.id) > 0"
-            class="btn remove"
-            :aria-label="`Remove one ${def.name}`"
-            @click.stop="unpickUnit(def.id)"
-            @keydown.stop
-          >
-            −
-          </button>
-        </div>
-      </div>
+        <template #notes>
+          <span v-if="!def.passive" class="description">{{ def.description }}</span>
+        </template>
+      </UnitPortrait>
+      <button
+        v-if="picked"
+        type="button"
+        class="remove"
+        :aria-label="`Remove one ${def.name}`"
+        @click="unpickUnit(def.id)"
+      >
+        −
+      </button>
     </div>
-  </section>
+  </GarrisonList>
 </template>
 
 <style lang="scss" scoped>
 @use '@/styles/variables' as *;
 
-.list {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+.entry {
+  position: relative;
 }
 
-.item {
-  cursor: default;
-
-  &.pickable {
-    cursor: pointer;
-  }
-
-  &.selected {
-    border-color: $color-accent;
-  }
-
-  &.unavailable {
-    opacity: 0.4;
-  }
+.selected {
+  border-color: rgba($color-accent, 0.65);
+  --meter-inset: 2.6em;
 }
 
-.tag {
-  margin-left: 4px;
-  font-size: 12px;
+.unavailable {
+  opacity: 0.58;
+}
+
+.upkeep {
   color: $color-accent;
 }
 
-.footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 40px;
-  margin-top: auto;
-  padding-top: $spacing;
-}
-
-.picked {
-  font-weight: 600;
+.description {
+  display: none;
 }
 
 .remove {
-  min-width: 48px;
-  min-height: 40px;
-  padding: 0 $spacing * 2;
-  background: $color-border;
-  color: $color-text;
-  font-size: 22px;
-  line-height: 1;
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  width: 1.4em;
+  height: 1.4em;
+  padding: 0;
+  border: 1px solid $color-border;
+  background: $color-surface;
+  color: $color-accent;
+  font: ui(18) / 1 $font-display;
+  cursor: pointer;
+
+  &:hover,
+  &:focus-visible {
+    border-color: $color-accent;
+  }
+}
+
+@media (max-width: $mobile-max) {
+  .description {
+    display: block;
+    grid-column: 1 / -1;
+  }
+
+  .selected {
+    --meter-inset: 0;
+    padding-right: 4.2em;
+  }
+
+  .remove {
+    top: 6px;
+    right: 6px;
+    width: 40px;
+    height: 40px;
+  }
 }
 </style>

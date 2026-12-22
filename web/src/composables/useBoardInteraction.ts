@@ -26,10 +26,14 @@ export function useBoardInteraction({ onSetupClick, setupHighlight }: BoardOptio
   const infoTileId = ref<string | null>(null)
   const { attackId: defendAttackId, attack: defendAttack } = useDefendModal()
 
+  watch(defendAttack, (attack) => {
+    if (attack) infoTileId.value = null
+  })
+
   watch(
     () => state.phase,
-    () => {
-      defendAttackId.value = null
+    (phase) => {
+      if (phase !== 'battle') defendAttackId.value = null
       infoTileId.value = null
     },
   )

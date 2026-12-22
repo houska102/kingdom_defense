@@ -20,9 +20,9 @@ Only the way the player interacts with it differs.
 | Garrison picking | Always visible next to the grid during setup | Separate step behind "Pick garrison" |
 | Assigning units | Click an attacked tile or an attack row, two-column `DefendModal` | Tap an attacked tile, tap units in its modal |
 | Card draft | Popup | Popup |
-| Omens, treasury, log, unlocks | Always visible in the side panel | Small buttons above the grid, each opens a modal |
+| Omens, treasury, log, unlocks | Omens under the garrison; city name opens campaign details | Small buttons above the grid, each opens a modal |
 | City fallen / game over | Side panel | Modal that can't be dismissed |
-| Restart | Small button next to the gold in the header | Small button at the top right of the title |
+| Restart | Campaign details under the city name | Small button at the top right of the title |
 
 The restart button asks for confirmation and is hidden on the city fallen / game over screens,
 which have their own "New campaign" button.
@@ -54,24 +54,23 @@ The battle runs on ticks (see the Ticks section in `Game_idea.txt`). Both layout
   event modal is open. Space toggles pause (not while focus is in a modal), a hidden tab pauses.
 - An open `DefendModal` holds the ticks (`holdTicks` in the store). Closing it lets time continue,
   unless the game was paused.
-- A new attack pauses the game and opens its `DefendModal` on its own (`useDefendModal`).
+- A new attack pauses the game and opens `DefendModal` automatically on both layouts.
   The modal footer gets a Resume button while an attack waits for orders, since the time controls
   sit behind the modal backdrop.
-- Attack states on the grid (`GridCell`): an incoming attack's ATK badge pulses with a "!",
-  a fighting one has a thin red progress strip along the top of the cell.
-- Locked units: units in a running fight show a red "Fighting at X, n ticks" badge. They are disabled
+- Attack states on the grid (`GridCell`): incoming attacks have a "!" and fighting ones show elapsed and total ticks.
+- Locked units: units in a running fight show the location and ticks remaining. They are disabled
   in other attacks' modals and can't be recalled from their own. Free units can still be rushed
   into a running fight as reinforcements, at half strength, marked with a "½" on their chip and card.
 - Health bar threats (tile and units) only show the damage still to come in the fight.
 
 Desktop:
-- `TimeControls` sits at the top of the side panel, where the End turn button was.
+- `TimeControls` sits in the header. Click the day to see progress and speed controls.
 - Attacked tiles are highlighted on the grid. Clicking one, or its row in the Attacks panel, opens
   `DefendModal` (the same modal as mobile, but wide, up to 1000px, with a fixed 6vh top margin
   so it doesn't jump when units move between the columns).
-- The Attacks panel lists every running or incoming attack: strength, status (incoming, or a
-  ticks-left bar), its event if one rolled, the whole-fight preview with the damage still to come,
-  and the defenders (locked ones have no recall). Its rows only open the modal.
+- Hovering or focusing a building shows its details in the inspector. Attacked tiles also show
+  the attack face, projected damage, defenders and a live siege close-up while fighting.
+  Leaving the grid restores the attack overview.
 - `DefendModal` has two columns:
   - left: **available garrison**, every unit not on this attack. Clicking one sends it here
     (moving it from an incoming attack if needed). Resting units first, then units on incoming
@@ -79,13 +78,13 @@ Desktop:
   - right: **defending this attack**, the units assigned here. Clicking one recalls it while the
     attack is still incoming.
 - Above the columns: the tile's health bar (tile damage still to come in yellow),
-  tile info and the attack info (`AttackRow` without its defender chips), same as mobile.
+  tile info and the attack info (`AttackInspector`), same as mobile.
 - Clicking a tile that isn't attacked still opens the building info.
 
 Mobile:
 - `TimeControls` fills the bottom bar during the battle.
 - Attacked tiles are highlighted on the grid. Tapping one opens `DefendModal`:
-  - the attack info from the desktop Attacks panel (`AttackRow`).
+  - the attack info from the desktop Attacks panel (`AttackInspector`).
   - the garrison: tapping a unit sends it here (moving it from an incoming attack if needed),
     tapping it again recalls it. Units locked in other fights are disabled.
 - Tapping a tile that isn't attacked opens the building info.
@@ -99,12 +98,11 @@ until a card is picked or skipped, running fights carry over into the next day.
 
 - Unit cards: the garrison appears inside the popup, click the unit to target.
 - Tile cards: the popup hides and the standing tiles are highlighted. A bar says "click a standing tile"
-  with a Cancel button that brings the popup back. On desktop the bar sits under the grid,
+  with a Cancel button that brings the popup back. On desktop the bar sits beside the grid,
   on mobile it fills the bottom bar.
 
 The cards and the garrison are single-column lists on both layouts. On desktop the popup is centered
-(`AppModal`'s `centered` prop) and the side panel keeps the time controls, treasury and Attacks panel
-behind it.
+(`AppModal`'s `centered` prop).
 
 ## Shared
 
@@ -116,12 +114,10 @@ behind it.
 - `DraftModal` (end of day card draft), see Card draft above.
 - `DefendModal` is shared by both layouts. It switches on `useMobile()`: one tap-to-toggle list on mobile,
   two columns on desktop (`AppModal` takes a `wide` prop for the wider, top-anchored desktop shell).
-- Panel components reused inside the mobile modals: `AttackRow`, `UnitCard`, `UnitPicker`,
+- Panel components reused inside the mobile modals: `AttackInspector`, `UnitCard`, `UnitPicker`,
   `GameOver`, `BattleEventsPanel`, `TreasuryPanel`, `TurnLog`, `UnlocksPanel`, `SetupHint`.
-- `UnitCard` shows the damage an assigned unit still takes in its fight (its event included):
-  yellow segments on its health and endurance bars, a "Takes -X end, -Y hp" line, red with
-  "will die!" when the hit is lethal. Badges: "Fighting at X, n ticks", "Defending X" (incoming
-  attack) or "Resting".
+- `UnitCard` shows projected health and endurance losses, a lethal damage warning and the current
+  assignment ("Holding", "Defending" or "Ready").
 - `CityGrid` and `GridCell` (attack badges in `CellAttackOverlay`), with tighter spacing and fonts
   at `$mobile-max` (900px) or less.
   The Refugee Caravan's gold is its own badge on the cell, so it stays visible on dense grids

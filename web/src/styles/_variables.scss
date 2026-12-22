@@ -1,22 +1,27 @@
-$color-bg: #1a1a24;
-$color-surface: #262633;
-$color-surface-raised: #32323f;
-$color-border: #44445a;
-$color-text: #e8e6e3;
-$color-muted: #9a98a6;
-$color-accent: #d9a441;
-$color-danger: #c0392b;
-$color-health: #4caf50;
-$color-endurance: #3d8fd9;
-$color-attack: #e0563f;
-$color-undead: #8fd1c4;
+$color-bg: #060e15;
+$color-surface: #0b141e;
+$color-surface-raised: #101d29;
+$color-border: #504535;
+$color-text: #f1dfc2;
+$color-muted: #a6a9a4;
+$color-accent: #efb74e;
+$color-danger: #d35e43;
+$color-health: #91c780;
+$color-endurance: #59b4ca;
+$color-attack: #ff7246;
+$color-undead: #6ed8ee;
 $color-demons: #f08a3c;
 $color-orcs: #a3c255;
-/* Empty part of progress and stat bars. */
-$color-track: rgba(0, 0, 0, 0.35);
+$color-track: #303c46;
 
+$font-display: Georgia, 'Times New Roman', serif;
 $spacing: 8px;
-$radius: 6px;
+$radius: 0;
+
+/* Sizes are specified at the 1024 × 626 desktop reference size. */
+@function ui($size) {
+  @return calc(#{$size}px * var(--ui-scale));
+}
 
 /* Widest viewport that gets the mobile layout, keep in sync with MOBILE_QUERY in useMobile.ts. */
 $mobile-max: 900px;

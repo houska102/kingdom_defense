@@ -1,7 +1,7 @@
 # Kingdom Defense
 
 Defend a kingdom one city at a time. Lay out each city, pick a garrison, then hold off attacks in a
-real-time battle that pauses for your orders. Vue 3, TypeScript, Vite, and CanvasEngine for the city art.
+real-time battle that pauses for your orders. Vue 3, TypeScript, Vite, and Canvas 2D for the city art.
 
 ## Commands
 

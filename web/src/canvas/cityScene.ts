@@ -1,4 +1,3 @@
-import { signal } from 'canvasengine'
 import { reachableOpenCells } from '@/game/attacks'
 import { flankSides, isWall, roadLinks, wallLinks } from '@/game/cityLayout'
 import { TICK_MS } from '@/game/data'
@@ -42,14 +41,6 @@ export interface Scene {
   roads: [number, number][]
 }
 
-/** Width and height of the square canvas, in CSS pixels. */
-export const sceneSize = signal(0)
-export const sceneGrid = signal(4)
-export const sceneTiles = signal<SceneTile[]>([])
-export const sceneRoads = signal<[number, number][]>([])
-/** Side the enemy attacks from, the terrain opens towards it. */
-export const sceneDirection = signal<Direction>('north')
-
 export function buildScene(tiles: Tile[], gridSize: number, direction: Direction): Scene {
   const walls = wallLinks(tiles, gridSize, flankSides(direction))
   const roads = roadLinks(tiles, gridSize)
@@ -75,19 +66,6 @@ export function buildScene(tiles: Tile[], gridSize: number, direction: Direction
   }
 }
 
-/** Sets the signal only when its value changed: every set redraws each layer that reads it. */
-function update<T>(target: { (): T; set(value: T): void }, value: T) {
-  if (JSON.stringify(target()) !== JSON.stringify(value)) target.set(value)
-}
-
-export function syncScene(tiles: Tile[], gridSize: number, direction: Direction) {
-  const scene = buildScene(tiles, gridSize, direction)
-  update(sceneGrid, gridSize)
-  update(sceneDirection, direction)
-  update(sceneTiles, scene.tiles)
-  update(sceneRoads, scene.roads)
-}
-
 // Horde
 
 export interface SceneHorde {
@@ -104,6 +82,8 @@ export interface SceneHorde {
 /** The dots of one attack, kept after the attack ends until they are back in the horde. */
 export interface SceneCluster extends ClusterTimes {
   id: string
+  cell: number
+  faction: EnemyFaction
   size: number
   /** 0..1, seeds the dot layout and the sideways offset on the route. */
   seed: number
@@ -111,8 +91,6 @@ export interface SceneCluster extends ClusterTimes {
   start: Point
   /** Where each dot presses against the target, dot `i` takes spot `i`. Set when it shows up too. */
   spots: SiegeSpot[]
-  /** Real time it showed up, it fades in. */
-  shownAt: number
 }
 
 export interface SceneTime {
@@ -122,17 +100,25 @@ export interface SceneTime {
   real: number
 }
 
-export const sceneHorde = signal<SceneHorde>({
-  visible: false,
-  faction: 'orcs',
-  openCells: [],
-  footprints: {},
-  spread: {},
-})
-export const sceneClusters = signal<SceneCluster[]>([])
-export const sceneTime = signal<SceneTime>({ battle: 0, real: 0 })
+export interface Battlefield extends Scene {
+  grid: number
+  direction: Direction
+  horde: SceneHorde
+  clusters: SceneCluster[]
+  time: SceneTime
+}
 
-const time: SceneTime = { battle: 0, real: 0 }
+/** The board and all detail views share one animation clock and the same siege positions. */
+export const battlefield: Battlefield = {
+  grid: 4,
+  direction: 'north',
+  tiles: [],
+  roads: [],
+  horde: { visible: false, faction: 'orcs', openCells: [], footprints: {}, spread: {} },
+  clusters: [],
+  time: { battle: 0, real: 0 },
+}
+const { time } = battlefield
 
 /** Fog sub-squares last synced, and the board they belong to. */
 let fog = { board: '', squares: [] as number[] }
@@ -165,38 +151,42 @@ function fogSpreadWindows(
 }
 
 /** Follows the attacks: clusters gather while incoming, charge when the fight starts, retreat when it ends. */
-export function syncAttacks(state: GameState) {
+export function syncScene(state: GameState) {
   const visible = state.phase === 'battle' || state.phase === 'draft'
   const { gridSize, attackDirection: direction } = state
+  const scene = buildScene(state.tiles, gridSize, direction)
+  Object.assign(battlefield, scene, { grid: gridSize, direction })
   const openCells = visible ? [...reachableOpenCells(state.tiles, direction, gridSize)] : []
-  const targets = new Map(
-    (visible ? buildScene(state.tiles, gridSize, direction).tiles : []).map((t) => [t.cell, t]),
-  )
+  const targets = new Map(scene.tiles.map((t) => [t.cell, t]))
   const footprints: Footprints = {}
   for (const tile of targets.values()) {
     if (!tile.ruined) footprints[tile.cell] = tileFootprint(tile, gridSize)
   }
   const board = visible ? `${gridSize}:${direction}` : ''
   const squares = visible ? fogSquares(gridSize, direction, openCells, footprints) : []
-  const spread = fogSpreadWindows(board, gridSize, squares, state.speed, sceneHorde().spread)
-  update(sceneHorde, { visible, faction: state.enemyFaction, openCells, footprints, spread })
+  const spread = fogSpreadWindows(board, gridSize, squares, state.speed, battlefield.horde.spread)
+  battlefield.horde = { visible, faction: state.enemyFaction, openCells, footprints, spread }
   if (!visible) {
-    update(sceneClusters, [])
+    battlefield.clusters = []
     return
   }
   const cells = new Map(state.tiles.map((t) => [t.id, t.cell]))
-  const previous = new Map(sceneClusters().map((c) => [c.id, c]))
+  const previous = new Map(battlefield.clusters.map((c) => [c.id, c]))
   const next: SceneCluster[] = []
   for (const attack of state.attacks) {
     const cell = cells.get(attack.tileId)
     if (cell === undefined) continue
-    const old = previous.get(attack.id)
+    const faction = attack.enemy?.faction ?? state.enemyFaction
+    const prior = previous.get(attack.id)
+    const old = prior?.faction === faction && prior.cell === cell ? prior : undefined
     previous.delete(attack.id)
     const seed = old?.seed ?? idSeed(attack.id)
     const start = old?.start ?? chargeStart(cell, gridSize, direction, openCells, seed * 2 - 1)
     next.push({
       id: attack.id,
-      size: clusterSize(attack.strength),
+      cell,
+      faction,
+      size: clusterSize(attack.strength, faction),
       seed,
       start,
       spots:
@@ -206,9 +196,11 @@ export function syncAttacks(state: GameState) {
           cellBox(cell, gridSize),
           start,
           seed,
+          faction,
         ),
-      shownAt: old?.shownAt ?? time.real,
-      chargeStart: old?.chargeStart ?? (attack.status === 'fighting' ? time.battle : undefined),
+      chargeStart:
+        old?.chargeStart ??
+        (attack.status === 'fighting' ? time.battle - attack.elapsed : undefined),
     })
   }
   for (const gone of previous.values()) {
@@ -220,16 +212,15 @@ export function syncAttacks(state: GameState) {
         retreatFrom: clusterProgress(gone, time.battle),
       })
   }
-  update(sceneClusters, next)
+  battlefield.clusters = next
 }
 
 /** Advances the scene clocks by one animation frame and drops clusters that are back in the horde. */
 export function advanceTime(dtMs: number, speed: number, running: boolean) {
   time.real += dtMs
   if (running) time.battle += (dtMs * speed) / TICK_MS
-  const clusters = sceneClusters()
+  const { clusters } = battlefield
   if (clusters.some((c) => retreatDone(c, time.battle))) {
-    sceneClusters.set(clusters.filter((c) => !retreatDone(c, time.battle)))
+    battlefield.clusters = clusters.filter((c) => !retreatDone(c, time.battle))
   }
-  if (sceneHorde().visible || clusters.length) sceneTime.set({ ...time })
 }

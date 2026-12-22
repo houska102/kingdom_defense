@@ -1,4 +1,4 @@
-import type { Direction } from '@/game/types'
+import type { Direction, EnemyFaction } from '@/game/types'
 import { FRAME_CELLS, rotatePoint, seededRandom, type Point, type Rect } from './terrain'
 
 /** Ticks a cluster takes to charge its tile, it lands on the fight's first hit. */
@@ -30,14 +30,16 @@ const MAX_STAGGER = 0.15
 const GATHER_DEPTH = 0.38
 /** Most sideways offset of a cluster on its route, so clusters sharing a route don't stack. */
 const LANE_SPREAD = 0.15
-/** Radius of a cluster dot, in cells. */
+/** Radius of the smallest fighter, in cells. */
 export const DOT_RADIUS = 0.035
 /** Gap between the first row of a siege and its target. */
 const SIEGE_GAP = 0.008
-/** Least distance between two dots of a siege. */
-const SIEGE_SPACING = 0.075
-/** Distance between the rows of a siege, under the spacing so each row sits in the gaps of the last. */
-const SIEGE_ROW = 0.07
+/** Broader shoulders and wings need room in both the front rank and the rows behind it. */
+const SIEGE_RADIUS: Record<EnemyFaction, number> = {
+  undead: DOT_RADIUS,
+  orcs: 0.076,
+  demons: 0.0875,
+}
 const SIEGE_MAX_ROWS = 10
 /** How far a siege wraps around the corners of the side it attacks. */
 const SIEGE_WRAP = 0.2
@@ -318,8 +320,13 @@ function hordeSpots(gridSize: number, direction: Direction, openCells: number[])
   return spots
 }
 
-export const clusterSize = (strength: number) =>
-  Math.min(MAX_CLUSTER, Math.max(MIN_CLUSTER, 3 + Math.round(strength)))
+export function clusterSize(strength: number, faction: EnemyFaction = 'undead') {
+  const density = DOT_RADIUS / SIEGE_RADIUS[faction]
+  return Math.max(
+    MIN_CLUSTER,
+    Math.min(Math.round(MAX_CLUSTER * density), 3 + Math.round(strength * density)),
+  )
+}
 
 /** Stable number in 0..1 for an id. */
 export function idSeed(id: string): number {
@@ -418,7 +425,15 @@ function outline(rects: Rect[]): OutlinePoint[] {
  * the horde. Always `MAX_CLUSTER` long and ordered nearest to `start` first, so dot `i`
  * keeps spot `i` however big the cluster gets.
  */
-export function siegeSpots(footprint: Rect[], cell: Rect, start: Point, seed = 0): SiegeSpot[] {
+export function siegeSpots(
+  footprint: Rect[],
+  cell: Rect,
+  start: Point,
+  seed = 0,
+  faction: EnemyFaction = 'undead',
+): SiegeSpot[] {
+  const radius = SIEGE_RADIUS[faction]
+  const spacing = radius * 2 + 0.005
   const middle = { x: (cell.x1 + cell.x2) / 2, y: (cell.y1 + cell.y2) / 2 }
   const facing = facingAxis(middle, start)
   const along = (p: Point) => p.x * facing.x + p.y * facing.y
@@ -439,14 +454,14 @@ export function siegeSpots(footprint: Rect[], cell: Rect, start: Point, seed = 0
 
   const spots: SiegeSpot[] = []
   for (let row = 0; row < SIEGE_MAX_ROWS && spots.length < MAX_CLUSTER; row++) {
-    const out = DOT_RADIUS + SIEGE_GAP + row * SIEGE_ROW
+    const out = radius + SIEGE_GAP + row * radius * 2
     const candidates = faces
       .map((p) => ({ x: p.x + p.normal.x * out, y: p.y + p.normal.y * out, normal: p.normal }))
       .filter((p) => inBounds(p) && footprint.every((r) => distanceTo(p, r) >= out - 1e-6))
       .sort((a, b) => fromStart(a) - fromStart(b))
     for (const c of candidates) {
       if (spots.length >= MAX_CLUSTER) break
-      if (spots.some((s) => Math.hypot(s.x - c.x, s.y - c.y) < SIEGE_SPACING)) continue
+      if (spots.some((s) => Math.hypot(s.x - c.x, s.y - c.y) < spacing)) continue
       spots.push(c)
     }
   }

@@ -3,7 +3,6 @@ import { computed } from 'vue'
 import { FRAME_CELLS } from '@/canvas/cityScene'
 import type { GridHighlight } from '@/composables/useBoardInteraction'
 import { attackOnTile, state, tileAt } from '@/game/store'
-import AttackBanner from './AttackBanner.vue'
 import CityCanvas from './CityCanvas.vue'
 import GridCell from './GridCell.vue'
 
@@ -12,16 +11,17 @@ const props = defineProps<{
   highlight: GridHighlight
 }>()
 
-const emit = defineEmits<{ cellClick: [cell: number] }>()
+const emit = defineEmits<{ cellClick: [cell: number]; inspect: [cell: number | null] }>()
 
 const cells = computed(() =>
   Array.from({ length: state.gridSize * state.gridSize }, (_, cell) => cell),
 )
 
-/** Keeps the cells inside the terrain frame drawn on the canvas. Percent padding follows the width. */
+/** Match the inset and cell size of the underlying canvas for all campaign grid sizes. */
 const gridStyle = computed(() => ({
   gridTemplateColumns: `repeat(${state.gridSize}, minmax(0, 1fr))`,
-  padding: `${(FRAME_CELLS / (state.gridSize + 2 * FRAME_CELLS)) * 100}%`,
+  gridTemplateRows: `repeat(${state.gridSize}, minmax(0, 1fr))`,
+  inset: `${(FRAME_CELLS / (state.gridSize + 2 * FRAME_CELLS)) * 100}%`,
 }))
 
 function isActive(cell: number): boolean {
@@ -42,19 +42,25 @@ function isActive(cell: number): boolean {
 </script>
 
 <template>
-  <div class="battlefield" :class="`from-${state.attackDirection}`">
-    <AttackBanner class="banner" />
-    <div class="city-board">
-      <CityCanvas />
-      <div class="city-grid" :style="gridStyle">
-        <GridCell
-          v-for="cell in cells"
-          :key="cell"
-          :cell="cell"
-          :active="isActive(cell)"
-          @click="emit('cellClick', cell)"
-        />
-      </div>
+  <div class="city-board">
+    <CityCanvas />
+    <div class="city-grid" :style="gridStyle" @mouseleave="emit('inspect', null)">
+      <template v-for="n in state.gridSize" :key="`axis-${n}`">
+        <span aria-hidden="true" class="column" :style="{ gridColumn: `${n} / ${n + 1}` }">{{
+          String.fromCharCode(64 + n)
+        }}</span>
+        <span aria-hidden="true" class="row" :style="{ gridRow: `${n} / ${n + 1}` }">{{ n }}</span>
+      </template>
+      <GridCell
+        v-for="cell in cells"
+        :key="cell"
+        :cell="cell"
+        :active="isActive(cell)"
+        @mouseenter="emit('inspect', cell)"
+        @focus="emit('inspect', cell)"
+        @blur="emit('inspect', null)"
+        @click="emit('cellClick', cell)"
+      />
     </div>
   </div>
 </template>
@@ -62,54 +68,39 @@ function isActive(cell: number): boolean {
 <style lang="scss" scoped>
 @use '@/styles/variables' as *;
 
-/* --board-width is set by the page layout and grows with the grid size. */
-$grid-width: var(--board-width, 600px);
-$side-banner-width: 48px;
-
-.battlefield {
-  display: grid;
-  gap: $spacing;
-  width: min(100%, $grid-width);
-
-  &.from-north {
-    grid-template-areas: 'banner' 'grid';
-  }
-
-  &.from-south {
-    grid-template-areas: 'grid' 'banner';
-  }
-
-  &.from-west {
-    grid-template-areas: 'banner grid';
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  &.from-east {
-    grid-template-areas: 'grid banner';
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  &.from-west,
-  &.from-east {
-    width: min(100%, calc(#{$grid-width} + #{$side-banner-width}));
-  }
-}
-
-.banner {
-  grid-area: banner;
-}
-
 .city-board {
-  grid-area: grid;
   position: relative;
   aspect-ratio: 1;
+  width: 100%;
+  flex: none;
+  border: 1px solid $color-border;
+  container-type: inline-size;
+  background: #1b211f url('@/assets/earth.webp');
 }
 
-/* Cells sit flush so they line up with the canvas cells underneath. */
 .city-grid {
-  position: relative;
+  position: absolute;
   display: grid;
-  box-sizing: border-box;
-  height: 100%;
+  outline: 1px solid #d9c58538;
+}
+
+.column,
+.row {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  color: $color-text;
+  font: 600 clamp(9px, 1.95cqw, 16px) $font-display;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 4px #000;
+}
+.column {
+  inset: auto 0 100%;
+  height: 6cqw;
+}
+.row {
+  inset: 0 100% 0 auto;
+  width: 6cqw;
 }
 </style>

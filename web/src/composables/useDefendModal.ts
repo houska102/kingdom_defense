@@ -1,7 +1,7 @@
 import { computed, ref, watch } from 'vue'
 import { incomingAttacks, state } from '@/game/store'
 
-/** Attack shown in the Defend modal. Opens on its own for every newly spawned attack. */
+/** Open on a new front, but don't reopen a dismissed attack when assignments change. */
 export function useDefendModal() {
   const attackId = ref<string | null>(null)
 
@@ -12,7 +12,7 @@ export function useDefendModal() {
   watch(
     () => incomingAttacks().map((a) => a.id),
     (ids, old) => {
-      const fresh = ids.find((id) => !old?.includes(id))
+      const fresh = ids.find((id) => !old.includes(id))
       if (fresh) attackId.value = fresh
     },
   )

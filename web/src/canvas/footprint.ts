@@ -5,7 +5,7 @@ import { cellBox } from './horde'
 import type { Rect } from './terrain'
 
 /** Buildings sit above the cell centre, the stats overlay covers the bottom of the cell. */
-export const BUILDING_LIFT = 0.14
+export const BUILDING_LIFT = 0.055
 
 export interface WallSize {
   /** Width of a wall section. */
@@ -44,16 +44,16 @@ export const tileLift = (defId: string) =>
 /** Body of each building as `[u1, v1, u2, v2]` inside its cell, before the lift. */
 const BODIES: Record<string, [number, number, number, number]> = {
   keep: [0.08, 0.08, 0.92, 0.92],
-  house: [0.3, 0.32, 0.7, 0.62],
-  watchtower: [0.25, 0.25, 0.75, 0.75],
+  house: [0.27, 0.23, 0.73, 0.76],
+  watchtower: [0.26, 0.27, 0.74, 0.7],
   barracks: [0.18, 0.18, 0.82, 0.82],
   ballista: [0.24, 0.24, 0.76, 0.76],
-  refugeeCaravan: [0.27, 0.31, 0.82, 0.61],
+  refugeeCaravan: [0.25, 0.25, 0.75, 0.73],
   trebuchet: [0.26, 0.32, 0.74, 0.74],
   kennels: [0.22, 0.3, 0.78, 0.74],
 }
-const GENERIC_BODY: [number, number, number, number] = [0.28, 0.3, 0.72, 0.62]
-const RUBBLE_BODY: [number, number, number, number] = [0.22, 0.32, 0.82, 0.82]
+const GENERIC_BODY: [number, number, number, number] = [0.2, 0.2, 0.8, 0.8]
+const RUBBLE_BODY: [number, number, number, number] = [0.18, 0.24, 0.82, 0.7]
 
 /** What a tile covers on the board, in board units: its body plus the wall sections it joins. */
 export function tileFootprint(tile: SceneTile, gridSize: number): Rect[] {

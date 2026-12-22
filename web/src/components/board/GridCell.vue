@@ -10,31 +10,33 @@ import {
   remainingPreview,
   state,
   tileAt,
+  tileDef,
 } from '@/game/store'
-import CaravanBadge from '@/components/caravan/CaravanBadge.vue'
-import StatBar from '@/components/shared/StatBar.vue'
 import CellAttackOverlay from './CellAttackOverlay.vue'
 
 const props = defineProps<{ cell: number; active: boolean }>()
-
-const tile = computed(() => tileAt(props.cell))
-const attack = computed(() => (tile.value ? attackOnTile(tile.value.id) : undefined))
-const threat = computed(() => (attack.value ? remainingPreview(attack.value)?.tileDamage : 0))
-const exposed = computed(() => (tile.value ? exposedSidesOf(tile.value) : []))
-/** Null without an escape order, otherwise whether the escape would fail. */
-const escapeBlocked = computed(() =>
-  tile.value?.escaping ? escapeFails(escapeStatus(tile.value)) : null,
-)
-const dense = computed(() => state.gridSize >= 5)
-
-const title = computed(
+const position = computed(
   () =>
-    [
-      exposed.value.length && `Exposed from ${exposed.value.join(', ')}: attacked first`,
-      tile.value?.prebuilt && 'Prebuilt: cannot be moved',
-    ]
-      .filter(Boolean)
-      .join('. ') || undefined,
+    String.fromCharCode(65 + (props.cell % state.gridSize)) +
+    (1 + Math.floor(props.cell / state.gridSize)),
+)
+const tile = computed(() => tileAt(props.cell))
+const attack = computed(() => tile.value && attackOnTile(tile.value.id))
+const threat = computed(() => (attack.value && remainingPreview(attack.value)?.tileDamage) || 0)
+const exposed = computed(() => (tile.value ? exposedSidesOf(tile.value) : []))
+const place = computed(
+  () => !tile.value && state.selectedTileDefId && tileDef(state.selectedTileDefId)?.name,
+)
+const title = computed(() =>
+  [
+    position.value,
+    tile.value?.def.name || (place.value ? `Place ${place.value}` : 'Empty'),
+    exposed.value.length && `Exposed from ${exposed.value.join(', ')}: attacked first`,
+    tile.value?.prebuilt && 'Prebuilt: cannot be moved',
+    tile.value?.bonusDefense && `Defense modifier: ${tile.value.bonusDefense}`,
+  ]
+    .filter(Boolean)
+    .join(' · '),
 )
 </script>
 
@@ -42,30 +44,45 @@ const title = computed(
   <button
     class="cell"
     :class="{
-      empty: !tile,
-      ruined: tile && tile.health === 0,
-      attacked: !!attack,
-      active,
-      prebuilt: tile?.prebuilt,
-      dense,
+      attacked: attack,
+      placing: place,
+      ruined: tile?.health === 0,
+      target: active && state.phase === 'draft',
     }"
     :title="title"
   >
     <template v-if="tile">
-      <span class="name">{{ tile.def.name }}</span>
-      <span v-if="tile.prebuilt && state.phase === 'setup'" class="prebuilt-badge">Prebuilt</span>
-      <span class="defense">
-        DEF {{ tileDefense(tile) }}
-        <em v-if="tile.bonusDefense > 0">(+{{ tile.bonusDefense }})</em>
-        <em v-else-if="tile.bonusDefense < 0" class="lowered">({{ tile.bonusDefense }})</em>
-        <span v-if="escapeBlocked !== null" class="escaping" :class="{ blocked: escapeBlocked }">
-          {{ escapeBlocked ? 'escape fails' : 'escaping' }}
-        </span>
+      <div class="caption">
+        <div class="name">{{ tile.def.name }}<template v-if="!tile.health"> · Ruins</template></div>
+        <div class="stats">
+          <span v-if="!tile.health" class="danger">Destroyed</span>
+          <span v-else :class="{ danger: tile.bonusDefense < 0 }">DEF {{ tileDefense(tile) }}</span>
+          <span class="hp"
+            >{{ tile.health }}/{{ tile.def.health }}<span class="suffix"> HP</span></span
+          >
+        </div>
+        <div
+          class="health"
+          :style="{ '--max': tile.def.health }"
+          :title="`HP ${tile.health}/${tile.def.health}, taking ${threat}`"
+        >
+          <span
+            :style="{ width: `${(100 * Math.max(0, tile.health - threat)) / tile.def.health}%` }"
+          />
+          <span
+            class="loss"
+            :style="{ width: `${(100 * Math.min(tile.health, threat)) / tile.def.health}%` }"
+          />
+        </div>
+      </div>
+      <CellAttackOverlay v-if="attack" :attack="attack" :tile="tile" />
+      <span v-if="tile.escaping" class="badge" :class="{ danger: escapeFails(escapeStatus(tile)) }">
+        {{ escapeFails(escapeStatus(tile)) ? 'Escape fails' : 'Escaping' }}
       </span>
-      <StatBar :value="tile.health" :max="tile.def.health" kind="health" :threat="threat" />
-      <CellAttackOverlay v-if="attack" :attack="attack" :tile="tile" :dense="dense" />
-      <CaravanBadge v-if="isCaravan(tile)" class="hoard-badge" :tile="tile" />
+      <span v-else-if="isCaravan(tile) && tile.hoard" class="badge">{{ tile.hoard }} gold</span>
+      <span v-else-if="tile.prebuilt && state.phase === 'setup'" class="badge">Prebuilt</span>
     </template>
+    <span v-else-if="place" class="placement"><span>+</span>Place {{ place }}</span>
   </button>
 </template>
 
@@ -74,145 +91,161 @@ const title = computed(
 
 .cell {
   position: relative;
-  aspect-ratio: 1;
-  min-width: 0;
-  min-height: 0;
+  container-type: inline-size;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  gap: 4px;
-  padding: $spacing;
-  border: 2px solid transparent;
-  border-radius: 0;
-  /* The city art is drawn on the canvas underneath, this only keeps the stats readable. */
-  background: linear-gradient(to top, rgb(0 0 0 / 65%), transparent 45%);
+  padding: 0;
+  border: 0;
+  outline-offset: -2px;
+  background: transparent;
+  box-shadow: inset 0 0 0 0.6px #c9ba854a;
   color: $color-text;
-  font: inherit;
   text-align: left;
-  text-shadow: 0 1px 2px rgb(0 0 0 / 80%);
+  font: inherit;
+  text-shadow:
+    0 1px 2px black,
+    0 0 5px black;
   cursor: pointer;
 
-  &.empty {
-    background: none;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 2px;
+    pointer-events: none;
+    background:
+      linear-gradient(#d2a44988 0 0) top left,
+      linear-gradient(#d2a44988 0 0) top right,
+      linear-gradient(#d2a44988 0 0) bottom left,
+      linear-gradient(#d2a44988 0 0) bottom right;
+    background-size: 7% 7%;
+    background-repeat: no-repeat;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    padding: 1px;
   }
-
-  &.ruined {
-    opacity: 0.6;
-  }
-
-  &.attacked {
-    border-color: $color-attack;
-  }
-
-  &.active {
-    outline: 2px solid $color-accent;
-    outline-offset: -4px;
-  }
-
   &:hover {
-    background-color: rgb(255 255 255 / 8%);
+    background-color: #ffffff0c;
   }
-
-  .name {
-    overflow: hidden;
-    font-weight: 600;
-    white-space: nowrap;
-    text-overflow: ellipsis;
+  &.target,
+  &.placing:is(:hover, :focus-visible) {
+    outline: 2px solid $color-accent;
+    background-color: #dfab4726;
   }
-
-  .defense {
-    font-size: 12px;
-    color: $color-muted;
-
-    .lowered {
-      color: $color-attack;
-    }
-  }
-
-  .escaping {
-    margin-left: 4px;
-    font-style: italic;
-    color: $color-accent;
-
-    &.blocked {
-      color: $color-attack;
-    }
-  }
-
-  .prebuilt-badge {
-    position: absolute;
-    top: 6px;
-    left: 6px;
-    font-size: 10px;
-    color: $color-muted;
-    text-transform: uppercase;
-  }
-
-  .hoard-badge {
-    position: absolute;
-    top: 30px;
-    left: 6px;
-    margin: 0;
-    font-size: 12px;
-    font-weight: 700;
-  }
-}
-
-.cell.dense {
-  gap: 3px;
-  padding: 6px;
-  font-size: 13px;
-
-  .defense {
-    font-size: 11px;
-  }
-
-  .prebuilt-badge {
-    top: 4px;
-    left: 4px;
-    padding: 1px 4px;
-    font-size: 10px;
-  }
-
-  .hoard-badge {
-    top: 24px;
-    left: 4px;
-    font-size: 11px;
-  }
-}
-
-@media (max-width: $mobile-max) {
-  .cell {
-    gap: 2px;
-    padding: 4px;
-    font-size: 12px;
-
-    .defense {
-      font-size: 10px;
-    }
-  }
-
-  .cell.dense {
-    padding: 3px;
-    font-size: 10px;
-
-    .defense {
+  &.attacked {
+    outline: 2px solid $color-attack;
+    &::before {
       display: none;
     }
+  }
+}
 
-    .prebuilt-badge {
-      top: 2px;
-      left: 2px;
-      padding: 0 3px;
-      font-size: 9px;
-    }
+.placement {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  gap: 6cqw;
+  color: $color-text;
+  font-size: clamp(9px, 11cqw, 17px);
+  text-align: center;
+  visibility: hidden;
+  .cell:is(:hover, :focus-visible) & {
+    visibility: visible;
+  }
+  span {
+    font-size: 1.7em;
+    color: $color-accent;
+  }
+}
 
-    .hoard-badge {
-      top: 16px;
-      left: 2px;
-      font-size: 9px;
+.caption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 12% 7% 6%;
+  background: linear-gradient(transparent, #03070aa8 38%, #03070aec 86%, transparent);
+  line-height: 1.22;
+  font-variant-numeric: tabular-nums;
+  font-size: clamp(8px, 8.6cqw, 15px);
+}
+.name {
+  font-size: clamp(9px, 10.4cqw, 18px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  .ruined & {
+    color: $color-muted;
+  }
+}
+.stats {
+  display: flex;
+  justify-content: space-between;
+  gap: 2px;
+  color: $color-accent;
+}
+.hp {
+  color: $color-text;
+}
+.danger {
+  color: $color-attack;
+}
+.health {
+  display: flex;
+  position: relative;
+  margin-top: 2%;
+  height: clamp(3px, 3.4cqw, 6px);
+  background: #161c20;
+  outline: 1px solid #806439a6;
+  span {
+    background: #8db77d;
+    transition: width 0.25s;
+    &.loss {
+      background: $color-attack;
     }
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to right, #10101ab3 1px, transparent 1px) 0 0 /
+      calc(100% / var(--max)) 100%;
+  }
+}
+.badge {
+  position: absolute;
+  inset: 6% auto auto 6%;
+  border: 1px solid $color-border;
+  padding: 1px 4px;
+  background: #21180dde;
+  color: $color-accent;
+  font-size: clamp(8px, 8.4cqw, 14px);
+  .attacked & {
+    top: 21%;
+  }
+  &.danger {
+    color: $color-attack;
+  }
+}
+@container (max-width: 98px) {
+  .suffix {
+    display: none;
+  }
+  .caption {
+    padding: 8% 5% 5%;
+  }
+}
+@container (max-width: 61px) {
+  .stats > :first-child {
+    display: none;
+  }
+  .caption {
+    padding: 5%;
+  }
+  .name {
+    font-size: 8px;
+  }
+  .badge {
+    padding: 0 1px;
   }
 }
 </style>

@@ -1,15 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import TileExtras from '@/components/board/TileExtras.vue'
 import TileInfo from '@/components/board/TileInfo.vue'
-import AttackRow from '@/components/panels/AttackRow.vue'
+import AttackInspector from '@/components/panels/AttackInspector.vue'
+import AppModal from '@/components/shared/AppModal.vue'
 import StatBar from '@/components/shared/StatBar.vue'
 import UnitCard from '@/components/units/UnitCard.vue'
 import { useMobile } from '@/composables/useMobile'
+import { RAIDERS_NAME } from '@/game/data'
+import { describeEnemyPassive } from '@/game/enemies'
+import { describeEffect } from '@/game/events'
 import {
   awaitingOrders,
+  enemyBonus,
   holdTicks,
   isLockedElsewhere,
+  previewAttack,
   remainingPreview,
   resume,
   state,
@@ -19,7 +25,6 @@ import {
   unitsOnAttack,
 } from '@/game/store'
 import type { Attack } from '@/game/types'
-import AppModal from '@/components/shared/AppModal.vue'
 
 const props = defineProps<{ attack: Attack }>()
 const emit = defineEmits<{ close: [] }>()
@@ -27,14 +32,18 @@ const emit = defineEmits<{ close: [] }>()
 const mobile = useMobile()
 onBeforeUnmount(holdTicks())
 
-const tile = computed(() => tileById(props.attack.tileId))
-const tileDamage = computed(() => remainingPreview(props.attack)?.tileDamage ?? 0)
-const fighting = computed(() => props.attack.status === 'fighting')
-const assigned = computed(() => unitsOnAttack(props.attack.id))
-const available = computed(() => unitsAvailableFor(props.attack.id))
+const selectedId = ref<string>()
+const front = computed(() => state.attacks.find((a) => a.id === selectedId.value) ?? props.attack)
+const tile = computed(() => tileById(front.value.tileId))
+const tileDamage = computed(() => remainingPreview(front.value)?.tileDamage ?? 0)
+const preview = computed(() => previewAttack(front.value))
+const bonus = computed(() => enemyBonus(front.value))
+const fighting = computed(() => front.value.status === 'fighting')
+const assigned = computed(() => unitsOnAttack(front.value.id))
+const available = computed(() => unitsAvailableFor(front.value.id))
 
-const lockedElsewhere = (unitId: string) => isLockedElsewhere(unitId, props.attack.id)
-const toggle = (unitId: string) => toggleDefend(unitId, props.attack.id)
+const lockedElsewhere = (unitId: string) => isLockedElsewhere(unitId, front.value.id)
+const toggle = (unitId: string) => toggleDefend(unitId, front.value.id)
 
 function startFight() {
   resume()
@@ -44,19 +53,38 @@ function startFight() {
 
 <template>
   <AppModal :title="`Defend ${tile?.def.name ?? ''}`" :wide="!mobile" @close="emit('close')">
-    <template v-if="tile">
-      <StatBar
-        class="tile-health"
-        :value="tile.health"
-        :max="tile.def.health"
-        kind="health"
-        :threat="tileDamage"
-      />
-      <TileInfo :tile="tile">
-        <TileExtras :tile="tile" />
-      </TileInfo>
-    </template>
-    <AttackRow :attack="attack" :show-assigned="false" />
+    <div v-if="tile" class="columns summary">
+      <AttackInspector :attack="front" in-modal @select="selectedId = $event" />
+      <div>
+        <StatBar
+          class="tile-health"
+          :value="tile.health"
+          :max="tile.def.health"
+          kind="health"
+          :threat="tileDamage"
+        />
+        <TileInfo :tile="tile">
+          <TileExtras :tile="tile" />
+        </TileInfo>
+        <p class="hint">
+          <strong>{{ front.enemy?.name ?? RAIDERS_NAME }}</strong>
+          <template v-if="front.enemy"> · {{ describeEnemyPassive(front.enemy.passive) }}</template>
+          <span v-if="bonus"> · +{{ bonus }} ATK from enemy passives</span>
+          <span v-if="front.merged"> · {{ front.merged + 1 }} attacks merged</span>
+          <span v-if="front.deep"> · Half strength behind the front line</span>
+        </p>
+        <p v-if="front.event" class="hint" :class="front.event.good ? 'good' : 'bad'">
+          {{ front.event.title }} · {{ describeEffect(front.event) }}
+        </p>
+        <p v-if="!fighting" class="hint">Incoming attacks start on Resume.</p>
+        <p v-else-if="preview" class="hint">
+          Full fight at current strength:
+          <template v-if="preview.reduction">−{{ preview.reduction }} from passives,</template>
+          defense blocks {{ preview.blockedByTile }}, garrison absorbs
+          {{ preview.absorbedByGarrison }}, tile takes {{ preview.tileDamage }}.
+        </p>
+      </div>
+    </div>
 
     <p v-if="state.units.length === 0" class="hint">Your whole garrison has fallen.</p>
 
@@ -141,7 +169,7 @@ function startFight() {
 
 h3 {
   margin: $spacing * 2 0 4px;
-  font-size: 14px;
+  font: 400 17px $font-display;
   color: $color-accent;
 }
 
@@ -160,5 +188,28 @@ h3 {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: $spacing * 3;
   align-items: start;
+
+  @media (max-width: $mobile-max) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: $spacing;
+  }
+}
+
+.summary {
+  border-bottom: 1px solid $color-border;
+  padding-bottom: $spacing;
+  margin-bottom: $spacing;
+
+  strong {
+    color: $color-text;
+  }
+
+  .good {
+    color: $color-health;
+  }
+
+  .bad {
+    color: $color-attack;
+  }
 }
 </style>

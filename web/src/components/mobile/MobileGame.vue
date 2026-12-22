@@ -67,7 +67,7 @@ const infoButtons = computed(() =>
 </script>
 
 <template>
-  <main class="mobile" :style="{ '--board-width': '100%' }">
+  <main class="mobile">
     <GameHeader />
 
     <nav v-if="infoButtons.length" class="info-bar">
@@ -141,7 +141,7 @@ const infoButtons = computed(() =>
 .info-btn {
   padding: 4px 12px;
   border: 1px solid $color-border;
-  border-radius: 999px;
+  border-radius: $radius;
   background: $color-surface-raised;
   color: $color-text;
   font: inherit;
@@ -156,6 +156,7 @@ const infoButtons = computed(() =>
   align-items: center;
   gap: $spacing;
   margin-top: auto;
+  border: 1px solid $color-border;
   padding: $spacing;
   border-radius: $radius;
   background: $color-surface;

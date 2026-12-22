@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { tileArt } from '@/canvas/art'
 import { tileDefense } from '@/game/entities'
 import { placeTile, removeTile, state, tileAt, tileDef } from '@/game/store'
 import AppModal from '@/components/shared/AppModal.vue'
@@ -32,6 +33,7 @@ function remove() {
 <template>
   <AppModal :title="tile ? tile.def.name : 'Build'" @close="emit('close')">
     <div v-if="tile" class="current">
+      <img :src="tileArt(tile.def.id)" alt="" />
       <span class="stats"
         >DEF {{ tileDefense(tile) }} / HP {{ tile.health }}/{{ tile.def.health }}</span
       >
@@ -50,6 +52,7 @@ function remove() {
           class="item"
           @click="build(def.id)"
         >
+          <img :src="tileArt(def.id)" alt="" />
           <span class="title">
             {{ def.name }} <span class="count">x{{ count }}</span>
           </span>
@@ -64,10 +67,24 @@ function remove() {
 <style lang="scss" scoped>
 @use '@/styles/variables' as *;
 
+.current,
+.item {
+  display: grid;
+  grid-template-columns: 52px 1fr;
+  gap: 4px 12px;
+
+  img {
+    grid-row: 1 / span 3;
+    width: 100%;
+    height: 52px;
+    object-fit: contain;
+    filter: drop-shadow(0 3px 3px #000);
+  }
+  .title {
+    font: 17px $font-display;
+  }
+}
 .current {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   margin-bottom: $spacing * 1.5;
 
   .stats {
@@ -80,7 +97,8 @@ function remove() {
   }
 
   .btn {
-    align-self: flex-start;
+    grid-column: 2;
+    justify-self: start;
     margin-top: 4px;
   }
 }

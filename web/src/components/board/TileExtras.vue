@@ -7,7 +7,7 @@ import { nextTrigger, state } from '@/game/store'
 import type { Tile } from '@/game/types'
 import EscapeAction from './EscapeAction.vue'
 
-const props = defineProps<{ tile: Tile }>()
+const props = defineProps<{ tile: Tile; preview?: boolean }>()
 
 const countdown = computed(() =>
   state.phase === 'battle' && props.tile.health > 0 ? nextTrigger(props.tile) : undefined,
@@ -16,7 +16,7 @@ const countdown = computed(() =>
 
 <template>
   <CaravanInfo v-if="isCaravan(tile)" :tile="tile" />
-  <EscapeAction v-if="isEscape(tile)" :tile="tile" />
+  <EscapeAction v-if="!preview && isEscape(tile)" :tile="tile" />
   <span v-if="countdown !== undefined" class="countdown">
     Next in {{ countdown }} {{ countdown === 1 ? 'tick' : 'ticks' }}.
   </span>
