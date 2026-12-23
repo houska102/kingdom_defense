@@ -160,6 +160,8 @@ const stats = computed(() => {
 }
 
 .meter {
+  // Keep the screen-reader count inside its card when the roster scrolls.
+  position: relative;
   display: flex;
   align-items: center;
   gap: 0.75em;
@@ -196,6 +198,10 @@ const stats = computed(() => {
 
 .portrait-card:not(.detailed) .number {
   position: absolute;
+  inset: 0 auto auto 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
   clip-path: inset(50%);
 }
 

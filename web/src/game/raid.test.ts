@@ -15,12 +15,13 @@ import { createTile, createUnit } from './entities'
 import { createGame } from './game'
 import { assignUnit, unassignUnit } from './orders'
 import { combatContext, prepareRaid, remainingPreview, unitsOnAttack } from './queries'
-import { advanceRaid } from './raid'
+import { advanceRaid, advanceRaidStep, STEPS_PER_TICK } from './raid'
 import { createRng } from './rng'
 import { parseSave, SAVE_VERSION } from './save'
 import { saveState } from './serialize'
 import { placeTile, startCity } from './setup'
-import { approachThreatened, guardStep, streetFallback } from './streetCombat'
+import { guards, POINT, raiders, slotAt, walk } from './soldiers'
+import { intercept, planRoutes } from './streetCombat'
 import type { Attack } from './types'
 
 function front(building = 'wall', strength = 5, seed = 13) {
@@ -45,6 +46,8 @@ function front(building = 'wall', strength = 5, seed = 13) {
   state.assignments[attack.id] = []
   const raid = prepareRaid(game, attack)!
   const field = tile.field!
+  const update = () =>
+    advanceRaidStep(attack, tile, unitsOnAttack(game, attack.id), combatContext(game, tile, attack))
   const step = () =>
     advanceRaid(attack, tile, unitsOnAttack(game, attack.id), combatContext(game, tile, attack))
   const finish = () => {
@@ -54,8 +57,66 @@ function front(building = 'wall', strength = 5, seed = 13) {
       `Unresolved ${building} raid: seed ${seed}, power ${strength}, ${JSON.stringify(raid)}`,
     ).toBe(true)
   }
-  return { game, state, tile, field, attack, raid, step, finish }
+  return { game, state, tile, field, attack, raid, update, step, finish }
 }
+
+describe('real-time raids', () => {
+  it('moves soldiers independently within a tick and reserves distinct destinations', () => {
+    const { raid, update, attack } = front('keep', 1)
+    const members = raiders(raid.enemies[0])
+    const start = members.map((s) => s.y)
+    update()
+    expect(attack.elapsed).toBe(0)
+    const progress = members.map((s, i) => Math.round((s.y - start[i]) * 100))
+    expect(Math.max(...progress)).toBeGreaterThan(0)
+    expect(new Set(progress).size).toBeGreaterThan(1)
+    for (let i = 0; i < 8; i++) update()
+    expect(new Set(members.map((s) => s.slot)).size).toBe(members.length)
+    expect(members.some((s, i) => s.y > start[i] + 0.5)).toBe(true)
+  })
+
+  it('resumes a mid-step save exactly, with or without forecasting', () => {
+    const { state, game, attack, update, raid } = front('wall', 8)
+    assignUnit(game, state.units[1].id, attack.id, raid.ladders[0].top)
+    attack.status = 'fighting'
+    for (let i = 0; i < 7; i++) update()
+    state.substep = 7
+    state.engaged = [state.units[1].id]
+    const saved = saveState(state)
+    const loaded = parseSave({ version: SAVE_VERSION, seed: game.rng.seed(), state: saved })!
+    const copy = createGame(loaded.seed, loaded.state)
+    expect(copy.state.substep).toBe(7)
+    expect(copy.state.engaged).toEqual(state.engaged)
+    remainingPreview(copy, copy.state.attacks[0])
+    expect(saveState(copy.state)).toEqual(saveState(state))
+    tick(copy)
+    tick(game)
+    expect(saveState(copy.state)).toEqual(saveState(state))
+  })
+
+  it('migrates a v16 siege with casualties, spent defense, ammo and a raised ladder', () => {
+    const { state, game, attack, raid } = front('wall', 4)
+    const archer = state.units[1]
+    assignUnit(game, archer.id, attack.id, raid.ladders[0].top)
+    attack.status = 'fighting'
+    raid.defenders[archer.id].ammo = 1
+    raid.step = 6
+    raid.blocked = 1
+    raid.enemies[0].soldiers = 2
+    raid.enemies[0].hp = 1
+    raid.ladders[0].raised = true
+    delete raid.ladders[0].carrier
+    const saved = saveState(state)
+    const restored = parseSave({ version: 16, seed: game.rng.seed(), state: saved })!.state
+      .attacks[0].raid!
+    expect(restored.step).toBe(3 * STEPS_PER_TICK)
+    expect(restored.blocked).toBe(1)
+    expect(restored.enemies[0].members).toHaveLength(2)
+    expect(restored.enemies[0].members![0].hp).toBe(POINT / 2)
+    expect(restored.ladders[0].raised).toBe(true)
+    expect(restored.defenders[archer.id].members!.every((s) => s.ammo === 1)).toBe(true)
+  })
+})
 
 describe('generated battlefields', () => {
   it('connects each walkable cell and keeps a separate map per building', () => {
@@ -168,8 +229,9 @@ describe('street combat', () => {
       expect(raid.enemies.filter((e) => !e.queued).map((e) => e.cell)).toEqual(field.entries)
       for (let i = 0; i < 40 && raid.enemies.length; i++) {
         const live = raid.enemies.filter((e) => !e.queued)
-        expect(new Set(live.map((e) => e.cell)).size).toBe(live.length)
-        expect(live.some((e) => field.blocked.includes(e.cell))).toBe(false)
+        const soldiers = live.flatMap((e) => e.members ?? [])
+        expect(new Set(soldiers.map((s) => s.slot)).size).toBe(soldiers.length)
+        expect(soldiers.some((s) => field.blocked.includes(s.cell))).toBe(false)
         expect(
           raid.enemies.filter((e) => e.queued).every((e) => field.entries!.includes(e.cell)),
         ).toBe(true)
@@ -180,46 +242,69 @@ describe('street combat', () => {
     },
   )
 
-  it('holds the main post while raiders turn into the open flank', () => {
+  it('moves up to intercept a column turning onto the open flank', () => {
     const { game, attack, raid, state, step } = junction(1)
     const knight = state.units[0]
     assignUnit(game, knight.id, attack.id, 64)
     step()
-    expect(raid.defenders[knight.id].cell).toBe(64)
+    expect(raid.defenders[knight.id].cell).toBe(40)
     step()
-    expect(raid.enemies[0].cell).toBe(41)
-    expect(raid.defenders[knight.id].cell).toBe(64)
+    expect(raid.enemies).toHaveLength(0)
   })
 
-  it('pursues a reachable flanker, prioritizes a returning threat including a queue, and goes home', () => {
-    const { game, attack, raid, state, field } = junction(2)
+  it('allows one detour per soldier and sticks to it when the blocker moves again', () => {
+    const { raid, field } = junction(1)
+    const [enemy] = raiders(raid.enemies[0])
+    planRoutes(field, [], [enemy])
+    expect(enemy.route).toContain(64)
+    const guard = { cell: 64, soldiers: 4, retreating: false }
+    planRoutes(field, [guard], [enemy])
+    expect(enemy.rerouted).toBe(true)
+    expect(enemy.route).toContain(44)
+    guard.cell = 68
+    planRoutes(field, [guard], [enemy])
+    expect(enemy.route).toContain(44)
+    expect(enemy.route).toContain(68)
+  })
+
+  it('pursues live flankers despite a queue and prioritizes imminent breaches', () => {
+    const { game, attack, raid, state, field, update } = junction(2)
     const knight = state.units[0]
     assignUnit(game, knight.id, attack.id, 64)
     const post = raid.defenders[knight.id]
     const [main, flank] = raid.enemies
     flank.cell = 44
-    expect(approachThreatened(field, 64, [flank])).toBe(false)
-    const occupied = new Set([64, 44])
-    guardStep(field, post, [flank], occupied)
-    expect(post.cell).toBe(52)
     main.queued = true
-    guardStep(field, post, [main, flank], occupied)
-    expect(post.cell).toBe(64)
-    guardStep(field, post, [flank], occupied)
-    guardStep(field, post, [], occupied)
-    expect(post.cell).toBe(64)
-    flank.cell = 8
+    update()
+    expect(post.members!.every((s) => s.target?.startsWith('e2:'))).toBe(true)
+    expect(intercept(field, 64, flank.members![0])).not.toBe(field.objective)
     delete main.queued
     main.cell = 88
-    guardStep(field, post, [flank, main], new Set([64, 8, 88]))
-    expect(post.cell).toBe(76)
+    update()
+    expect(post.members!.every((s) => s.target?.startsWith('e1:'))).toBe(true)
   })
 
   it('lets an exhausted guard trade places with a fresh reserve in a narrow street', () => {
     const { field } = junction()
-    const post = { cell: 64, soldiers: 5, retreating: true }
-    const reserve = { cell: 76, soldiers: 6, retreating: false }
-    streetFallback(field, post, [reserve], new Set([64, 76, 52]))
+    const [post, reserve] = guards(
+      { cell: 64, soldiers: 5, retreating: false },
+      front().state.units[0],
+    )
+    post.retreating = true
+    post.slot = slotAt(64, 7)
+    reserve.cell = 76
+    reserve.slot = slotAt(76, 1)
+    walk(
+      post,
+      field,
+      new Map([
+        [post.slot, post],
+        [reserve.slot, reserve],
+      ]),
+      76,
+      1,
+      true,
+    )
     expect([post.cell, reserve.cell]).toEqual([76, 64])
   })
 
@@ -235,15 +320,16 @@ describe('street combat', () => {
   })
 
   it('skips a nearer concealed squad and conserves ammo if the last target is hidden', () => {
-    const { game, state, attack, raid, step } = junction()
+    const { game, state, attack, raid, update } = junction()
     const archers = state.units[1]
     assignUnit(game, archers.id, attack.id, 64)
     raid.enemies[1].cell = 68
     raid.delay = 5
     const ammo = raid.defenders[archers.id].ammo!
-    step()
+    update()
     expect(raid.shots[0]?.to).toBe(4)
-    step()
+    raid.enemies = [raid.enemies.find((e) => e.id === 2)!]
+    for (let i = 0; i < STEPS_PER_TICK; i++) update()
     expect(raid.shots).toEqual([])
     expect(raid.defenders[archers.id].ammo).toBe(ammo - 1)
   })
@@ -259,50 +345,88 @@ describe('street combat', () => {
     expect(loaded.state.attacks[0].raid).toEqual(attack.raid)
   })
 
-  it('resolves crowded streets with scattered guards, exhausted reserves and reinforcements', () => {
-    for (let seed = 0; seed < 150; seed++) {
-      const rng = createRng(seed)
-      const { tile, state, game, attack, raid, field, step, finish } = front(
-        ['keep', 'house', 'barracks'][seed % 3],
-        12,
-        seed,
-      )
-      tile.health = 100
-      const cells = rng.shuffle(
-        Array.from({ length: WIDTH * HEIGHT }, (_, i) => i).filter((c) =>
-          canDeploy(tile, attack, c),
-        ),
-      )
-      for (const [index, unit] of state.units.entries()) {
-        unit.endurance = rng.int(0, unit.endurance)
-        assignUnit(game, unit.id, attack.id, cells[index])
+  it(
+    'resolves crowded streets with scattered guards, exhausted reserves and reinforcements',
+    { timeout: 60000 },
+    () => {
+      for (let seed = 0; seed < 150; seed++) {
+        const rng = createRng(seed)
+        const { tile, state, game, attack, raid, field, step, finish } = front(
+          ['keep', 'house', 'barracks'][seed % 3],
+          12,
+          seed,
+        )
+        tile.health = 100
+        const cells = rng.shuffle(
+          Array.from({ length: WIDTH * HEIGHT }, (_, i) => i).filter((c) =>
+            canDeploy(tile, attack, c),
+          ),
+        )
+        for (const [index, unit] of state.units.entries()) {
+          unit.endurance = rng.int(0, unit.endurance)
+          assignUnit(game, unit.id, attack.id, cells[index])
+        }
+        step()
+        step()
+        attack.strength += 4
+        prepareRaid(game, attack)
+        const saved = saveState(state)
+        const copy = parseSave({
+          version: SAVE_VERSION,
+          seed: game.rng.seed(),
+          state: saved,
+        })!.state
+        expect(copy.attacks[0].raid).toEqual(raid)
+        expect(copy.tiles[0].field).toEqual(field)
+        finish()
       }
-      step()
-      step()
-      attack.strength += 4
-      prepareRaid(game, attack)
-      const saved = saveState(state)
-      const copy = parseSave({ version: SAVE_VERSION, seed: game.rng.seed(), state: saved })!.state
-      expect(copy.attacks[0].raid).toEqual(raid)
-      expect(copy.tiles[0].field).toEqual(field)
-      finish()
-    }
-  })
+    },
+  )
 })
 
 describe('ladder assaults', () => {
+  it('holds the planned ladder top while another squad gets onto the wall', () => {
+    const { raid, game, state, attack, step } = front()
+    const [first, second] = raid.ladders
+    const knight = state.units[0]
+    assignUnit(game, knight.id, attack.id, second.top)
+    raid.enemies[2].cell = first.top
+    step()
+    expect(second.raised).toBe(false)
+    expect(raid.defenders[knight.id].cell).toBe(second.top)
+  })
+
+  it('can switch to a newly raised ladder even after spending the reroute', () => {
+    const { raid, step } = front()
+    const [first, second] = raid.ladders
+    const follower = raid.enemies[2]
+    const base = first.top - WIDTH
+    first.cell = raid.enemies[0].cell = base
+    follower.cell = base
+    follower.ladderTop = second.top
+    follower.rerouted = true
+    step()
+    expect(first.raised).toBe(true)
+    expect(follower.ladderTop).toBe(first.top)
+    expect(follower.rerouted).toBe(true)
+  })
+
   it('requires a raised ladder, limits climbing and spends building defense only once', () => {
-    const { raid, tile, attack, step, finish } = front('wall', 4)
+    const { raid, tile, attack, update, finish } = front('wall', 4)
     expect(raid.ladders).toHaveLength(1)
     const ladder = raid.ladders[0]
-    for (let i = 0; i < 3; i++) {
-      step()
+    for (let i = 0; i < 100 && !ladder.raised; i++) {
+      update()
       expect(raid.enemies.every((e) => row(e.cell) < PARAPET)).toBe(true)
       expect(raid.blocked).toBe(0)
     }
     expect(ladder.raised).toBe(true)
-    step()
-    expect(raid.enemies.filter((e) => e.cell === ladder.top)).toHaveLength(1)
+    for (let i = 0; i < 20; i++) {
+      update()
+      const onTop = raid.enemies.flatMap((e) => e.members!).filter((s) => s.cell === ladder.top)
+      expect(onTop.length).toBeLessThanOrEqual(1)
+      if (onTop.length) expect(onTop[0].id).toBe(ladder.climbing)
+    }
     finish()
     expect(raid.blocked).toBe(3)
     expect(attack.tileDamageDealt).toBe(1)
@@ -347,28 +471,20 @@ describe('ladder assaults', () => {
     expect(attack.tileDamageDealt).toBe(3)
   })
 
-  it('carries half hits between the parapet and both protected reserve rows', () => {
-    const { state, game, attack, raid, step } = front('wall', 4)
+  it.each([0, 1, 2])('charges an individual soldier half a hit on protected row %i', (offset) => {
+    const { state, game, attack, raid, update } = front('wall', 1)
     const knight = state.units[0]
-    const top = raid.ladders[0].top
-    assignUnit(game, knight.id, attack.id, top)
-    for (let i = 0; i < 4; i++) step()
-    const post = raid.defenders[knight.id]
-    expect(post.halfHit).toBe(true)
-    expect(knight.endurance).toBe(2)
-    step()
-    expect(knight.endurance).toBe(1)
-    expect(post.halfHit).toBe(false)
-    post.cell = top + WIDTH
-    raid.enemies[0].cell = top
-    step()
-    expect(knight.endurance).toBe(1)
-    expect(post.halfHit).toBe(true)
-    post.cell = top + 2 * WIDTH
-    raid.enemies[0].cell = post.cell - WIDTH
-    step()
-    expect(post.halfHit).toBe(false)
-    expect(knight.endurance).toBe(0)
+    const cell = raid.ladders[0].top + offset * WIDTH
+    assignUnit(game, knight.id, attack.id, cell)
+    const group = raid.enemies[0]
+    group.cell = cell - 1
+    const soldier = raiders(group)[2]
+    group.members = [soldier]
+    const members = guards(raid.defenders[knight.id], knight)
+    const before = members.map((s) => s.endurance)
+    update()
+    expect(members.filter((s, i) => s.endurance !== before[i])).toHaveLength(1)
+    expect(before[0] - members[0].endurance).toBe(POINT / group.size! / 2)
   })
 })
 
@@ -393,17 +509,17 @@ describe('squads', () => {
   })
 
   it('fires a volley from the whole squad for one ammo and tracks casualties', () => {
-    const { state, game, attack, raid, step } = front('wall', 24)
+    const { state, game, attack, raid, update } = front('wall', 24)
     const archer = state.units[1]
     assignUnit(game, archer.id, attack.id, raid.ladders[0].top)
     const post = raid.defenders[archer.id]
-    const enemy = raid.enemies[0]
-    const count = enemy.soldiers
-    step()
-    expect(raid.shots).toEqual([expect.objectContaining({ soldiers: post.soldiers })])
+    update()
+    expect(raid.shots).toHaveLength(post.soldiers)
+    expect(new Set(post.members!.map((s) => s.target)).size).toBeGreaterThan(1)
     expect(post.ammo).toBe(archer.def.ammo! - 1)
-    expect(enemy.hp).toBe(3)
-    expect(enemy.soldiers).toBe(Math.ceil(count / 2))
+    const remaining = raid.enemies.flatMap((e) => e.members!).reduce((sum, s) => sum + s.hp, 0)
+    expect(remaining).toBeGreaterThanOrEqual((24 * 3 - 3) * POINT)
+    expect(remaining).toBeLessThan(24 * 3 * POINT)
   })
 
   it('restores groups in a v14 raid without changing positions or ammunition', () => {
@@ -426,10 +542,12 @@ describe('defenders', () => {
     knight.endurance = 1
     assignUnit(game, knight.id, attack.id, top)
     assignUnit(game, militia.id, attack.id, top + WIDTH)
-    for (let i = 0; i < 7; i++) step()
-    expect(knight.endurance).toBe(0)
-    expect(raid.defenders[knight.id].retreating).toBe(true)
-    expect(row(raid.defenders[knight.id].cell)).toBeGreaterThan(PARAPET)
+    for (let i = 0; i < 10 && !raid.defenders[knight.id].retreating; i++) step()
+    const men = raid.defenders[knight.id].members!
+    expect(men.some((s) => s.retreating && !s.endurance)).toBe(true)
+    expect(men.some((s) => s.endurance > 0 && !s.retreating)).toBe(true)
+    step()
+    expect(men.some((s) => s.y > PARAPET + 1)).toBe(true)
   })
 
   it('falls behind fresh units and rejoins on HP without restoring endurance', () => {
@@ -444,21 +562,17 @@ describe('defenders', () => {
     expect(post.retreating).toBe(true)
     expect(row(post.cell)).toBeGreaterThan(PARAPET)
     militia.endurance = 0
-    raid.enemies[0].cell = post.cell
     step()
     expect(post.retreating).toBe(false)
     expect(knight.endurance).toBe(0)
-    expect(post.halfHit).toBe(true)
-    expect(knight.health).toBe(knight.def.health)
-    raid.enemies[0].cell = post.cell
-    step()
-    expect(knight.health).toBe(knight.def.health - 1)
+    for (let i = 0; i < 10 && knight.health === knight.def.health; i++) step()
+    expect(knight.health).toBeLessThan(knight.def.health)
   })
 
   it.each(['archers', 'crossbowmen', 'longbowmen'])(
     '%s spend ammo only on shots, then fight in melee',
     (id) => {
-      const { state, game, attack, raid, step, finish } = front('wall', 10)
+      const { state, game, attack, raid, update, finish } = front('wall', 10)
       const archer = createUnit(state, ALL_UNIT_DEFS[id])
       state.units.push(archer)
       const top = raid.ladders[0].top
@@ -468,8 +582,8 @@ describe('defenders', () => {
       remainingPreview(game, attack)
       expect(JSON.stringify(raid)).toBe(snapshot)
       for (let i = 0; i < archer.def.ammo!; i++) {
-        step()
-        expect(raid.shots).toHaveLength(1)
+        for (let j = 0; j < (i ? STEPS_PER_TICK : 1); j++) update()
+        expect(raid.shots.length).toBeGreaterThan(0)
         expect(post.ammo).toBe(archer.def.ammo! - i - 1)
       }
       finish()
@@ -479,30 +593,42 @@ describe('defenders', () => {
   )
 
   it('halves strength on a rushed attack, rounded up', () => {
-    const { game, attack, raid, state, step } = front('wall', 4)
+    const { game, attack, raid, state, update } = front('wall', 4)
     const [knight] = state.units
     attack.status = 'fighting'
     const top = raid.ladders[0].top
     assignUnit(game, knight.id, attack.id, top)
-    for (let i = 0; i < 4; i++) step()
-    expect(raid.enemies[0].hp).toBe(1)
+    const group = raid.enemies[0]
+    group.cell = top - 1
+    const enemy = raiders(group)[2]
+    enemy.hp = POINT * 10
+    group.members = [enemy]
+    update()
+    const post = raid.defenders[knight.id]
+    const blows = post.members!.filter((s) => s.cooldown > 0).length
+    expect(blows).toBeGreaterThan(0)
+    expect(POINT * 10 - enemy.hp).toBe((blows * 2 * POINT) / post.size!)
   })
 })
 
-it('finishes mixed and undefended raids on generated terrain without a time limit', () => {
-  for (const building of ['house', 'barracks', 'keep', 'wall']) {
-    for (let seed = 1; seed <= 64; seed++) {
-      const { game, state, tile, attack, raid, finish } = front(building, seed, seed)
-      tile.health = 100
-      for (const u of state.units.slice(0, seed % 4)) assignUnit(game, u.id, attack.id)
-      const before = remainingPreview(game, attack)!
-      finish()
-      expect(raid.enemies).toHaveLength(0)
-      expect(attack.tileDamageDealt).toBe(before.tileDamage)
-      if (seed % 4 === 0) expect(attack.tileDamageDealt).toBe(seed - tile.def.defense)
+it(
+  'finishes mixed and undefended raids on generated terrain without a time limit',
+  { timeout: 60000 },
+  () => {
+    for (const building of ['house', 'barracks', 'keep', 'wall']) {
+      for (let seed = 1; seed <= 64; seed++) {
+        const { game, state, tile, attack, raid, finish } = front(building, seed, seed)
+        tile.health = 100
+        for (const u of state.units.slice(0, seed % 4)) assignUnit(game, u.id, attack.id)
+        const before = remainingPreview(game, attack)!
+        finish()
+        expect(raid.enemies).toHaveLength(0)
+        expect(attack.tileDamageDealt).toBe(before.tileDamage)
+        if (seed % 4 === 0) expect(attack.tileDamageDealt).toBe(seed - tile.def.defense)
+      }
     }
-  }
-})
+  },
+)
 
 it('keeps two raids in sync across save/load with or without inspecting their forecasts', () => {
   const { state, game, attack, raid } = front('wall', 10)

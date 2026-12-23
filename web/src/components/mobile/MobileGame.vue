@@ -117,7 +117,7 @@ const infoButtons = computed(() =>
 
     <TileInfoModal v-if="infoTileId" :tile-id="infoTileId" @close="infoTileId = null" />
 
-    <AppModal v-if="cityOver" :closable="false">
+    <AppModal v-if="cityOver && !defendAttack" :closable="false">
       <GameOver />
     </AppModal>
 

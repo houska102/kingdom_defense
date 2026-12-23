@@ -125,18 +125,18 @@ export function frontlineRank(
   }).length
 }
 
-/** True for a `laneAnchor` tile that still shares its lane with another standing tile. */
-export function isLaneAnchored(
+/** Last Bastion is covered across the front, not by buildings behind it. */
+export function hasRowCover(
   tile: Tile,
   tiles: Tile[],
   direction: Direction,
   gridSize: number,
 ): boolean {
   if (tile.health <= 0 || !hasPassive(tile, 'laneAnchor')) return false
-  const { lane } = laneAndDepth(tile.cell, direction, gridSize)
+  const { depth } = laneAndDepth(tile.cell, direction, gridSize)
   return tiles.some(
     (t) =>
-      t.id !== tile.id && t.health > 0 && laneAndDepth(t.cell, direction, gridSize).lane === lane,
+      t.id !== tile.id && t.health > 0 && laneAndDepth(t.cell, direction, gridSize).depth === depth,
   )
 }
 
@@ -158,14 +158,13 @@ export function pickTarget(
   direction: Direction,
   gridSize: number,
 ): AttackTarget | undefined {
-  const standing = tiles.filter((t) => t.health > 0)
-  const unshielded = standing.filter((t) => !isLaneAnchored(t, standing, direction, gridSize))
-  const alive = unshielded.length > 0 ? unshielded : standing
-  const free = alive.filter((t) => !attackedTileIds.has(t.id))
+  const free = tiles.filter((t) => t.health > 0 && !attackedTileIds.has(t.id))
   if (free.length === 0) return undefined
 
+  const unshielded = free.filter((t) => !hasRowCover(t, tiles, direction, gridSize))
+  const targets = unshielded.length ? unshielded : free
   const reachable = reachableOpenCells(tiles, direction, gridSize)
-  const ranked = free.map((tile) => ({
+  const ranked = targets.map((tile) => ({
     tile,
     rank: frontlineRank(tile, tiles, direction, gridSize, reachable),
   }))

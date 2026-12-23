@@ -134,7 +134,7 @@ describe('pickTarget', () => {
     const withBastion = (tiles: Tile[], cell: number) =>
       tiles.map((t) => (t.cell === cell ? { ...t, def: ALL_TILE_DEFS.lastBastion } : t))
 
-    it('is never attacked while its lane has other standing tiles', () => {
+    it('is protected by its row while other targets are available', () => {
       const tiles = withBastion(fullGrid(), 0)
       for (let seed = 0; seed < 50; seed++) {
         expect(pickTarget(tiles, new Set(), createRng(seed), 'north', GRID)?.tile.id).not.toBe(
@@ -142,14 +142,18 @@ describe('pickTarget', () => {
         )
       }
       const others = tiles.filter((t) => t.id !== 'tile-0')
-      expect(pickTarget(tiles, attacking(others), createRng(1), 'north', GRID)).toBe(undefined)
+      expect(pickTarget(tiles, attacking(others), createRng(1), 'north', GRID)?.tile.id).toBe(
+        'tile-0',
+      )
     })
 
-    it('is attacked once it is alone in its lane', () => {
-      const tiles = withBastion(fullGrid(), 0).filter((t) => ![4, 8, 12].includes(t.cell))
-      const others = tiles.filter((t) => t.id !== 'tile-0')
+    it('is exposed when its row is empty even with buildings behind it', () => {
+      const tiles = withBastion(fullGrid(), 0)
+      for (const tile of tiles) if ([1, 2, 3].includes(tile.cell)) tile.health = 0
+      const others = tiles.filter((t) => t.cell !== 0 && t.cell !== 4)
       const target = pickTarget(tiles, attacking(others), createRng(1), 'north', GRID)
       expect(target?.tile.id).toBe('tile-0')
+      expect(target?.deep).toBe(false)
     })
 
     it('is still attacked when nothing else can be', () => {

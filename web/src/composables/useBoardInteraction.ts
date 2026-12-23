@@ -32,8 +32,7 @@ export function useBoardInteraction({ onSetupClick, setupHighlight }: BoardOptio
 
   watch(
     () => state.phase,
-    (phase) => {
-      if (phase !== 'battle') defendAttackId.value = null
+    () => {
       infoTileId.value = null
     },
   )

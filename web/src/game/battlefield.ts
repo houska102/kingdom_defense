@@ -155,8 +155,13 @@ export function canDeploy(tile: Tile, attack: Attack, cell: number): boolean {
   if (!field || !Number.isInteger(cell) || cell >= WIDTH * HEIGHT) return false
   if (row(cell) < (field.wall ? PARAPET : 3)) return false
   if ((!field.wall && cell === field.objective) || field.blocked.includes(cell)) return false
-  if (attack.raid?.enemies.some((e) => e.cell === cell)) return false
-  return !Object.values(attack.raid?.defenders ?? {}).some((d) => d.cell === cell)
+  const occupies = (group: { cell: number; members?: { cell: number; x: number; y: number }[] }) =>
+    group.cell === cell ||
+    group.members?.some(
+      (s) => s.cell === cell || Math.floor(s.y) * WIDTH + Math.floor(s.x) === cell,
+    )
+  if (attack.raid?.enemies.some(occupies)) return false
+  return !Object.values(attack.raid?.defenders ?? {}).some(occupies)
 }
 
 /** Also used to place defenders from saves made before manual deployment. */

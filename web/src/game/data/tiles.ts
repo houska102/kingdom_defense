@@ -116,7 +116,8 @@ export const UNLOCKABLE_TILES: TileDef[] = [
     health: 8,
     unique: true,
     passives: [{ kind: 'laneAnchor' }],
-    description: 'Cannot be attacked while another standing tile shares its lane.',
+    description:
+      'Protected by other standing buildings in its row unless it is the only target left.',
   },
   {
     id: 'mercenaryCamp',

@@ -46,11 +46,12 @@ function confirmRestart() {
       {{ FACTION_NAMES[state.enemyFaction] }} &nbsp;/&nbsp; {{ state.attackDirection }}
     </span>
 
-    <template v-if="desktop">
+    <div v-if="desktop" class="status">
+      <span>{{ state.gold }} gold</span>
       <span v-if="state.phase === 'setup'" class="phase">City setup</span>
       <TimeControls v-else-if="canRestart" compact />
       <span v-else class="phase">Day {{ state.day }} &nbsp; / &nbsp; Fallen</span>
-    </template>
+    </div>
     <template v-else>
       <span>{{ state.gold }} gold</span>
       <button v-if="canRestart" class="restart" @click="confirmRestart">Restart</button>
@@ -148,6 +149,13 @@ header button {
     500 ui(9) / 1 system-ui,
     sans-serif;
   word-spacing: 0.15em;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: ui(22);
+  font-variant-numeric: tabular-nums;
 }
 
 .front {

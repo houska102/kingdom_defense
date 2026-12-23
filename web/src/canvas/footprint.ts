@@ -21,6 +21,17 @@ export const WALL_SIZES: Record<string, WallSize> = {
   lastBastion: { thickness: 0.36, post: 0.5 },
 }
 
+/** Both halves use the narrower section so the span fits under both posts. */
+export function wallSection(side: Direction, id: string, neighbour = id) {
+  const a = WALL_SIZES[id] ?? WALL_SIZES.wall
+  const b = WALL_SIZES[neighbour] ?? WALL_SIZES.wall
+  return {
+    side,
+    thickness: Math.min(a.thickness, b.thickness),
+    texture: id === 'stockade' || neighbour === 'stockade' ? 'timber' : 'arm',
+  }
+}
+
 /** Rect from the cell centre to the edge on `side`, `t` wide, as `[u1, v1, u2, v2]`. */
 export function wallArm(side: Direction, t: number): [number, number, number, number] {
   const a = 0.5 - t / 2
@@ -67,7 +78,7 @@ export function tileFootprint(tile: SceneTile, gridSize: number): Rect[] {
   })
   if (tile.ruined) return [box(RUBBLE_BODY)]
   const wall = WALL_SIZES[tile.defId]
-  const arms = tile.links.map((side) => box(wallArm(side, (wall ?? WALL_SIZES.wall).thickness)))
+  const arms = tile.links.map(({ side, thickness }) => box(wallArm(side, thickness)))
   if (wall) {
     const half = wall.post / 2
     return [box([0.5 - half, 0.5 - half, 0.5 + half, 0.5 + half]), ...arms]

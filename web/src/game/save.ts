@@ -1,14 +1,15 @@
-import { generateField, squadSize } from './battlefield'
+import { generateField, neighbors, PARAPET, row, squadSize } from './battlefield'
 import { createGame } from './game'
 import { combatContext, prepareRaid, tileById, unitsOnAttack } from './queries'
-import { muster, raidRules } from './raid'
+import { muster, raidRules, STEPS_PER_TICK } from './raid'
+import { guards, raiders, slotAt } from './soldiers'
 import { isSavedState, loadState, saveState } from './serialize'
 import { remainingPortion } from './ticks'
 import type { GameState } from './types'
 
 const SAVE_KEY = 'kingdom_defense.save'
 /** Bump whenever the saved shape changes and add a migration from the previous version. */
-export const SAVE_VERSION = 16
+export const SAVE_VERSION = 17
 /** Longest a change waits before it is saved. */
 export const SAVE_DELAY_MS = 1500
 
@@ -39,6 +40,54 @@ const MIGRATIONS: Record<number, (state: unknown) => unknown> = {
   14: (state) => state,
   // Preserve open terrain and positions. Only newly generated fields have street entrances.
   15: (state) => state,
+  // v16 saves were made only on city boundaries.
+  16: (state) => ({ ...(state as object), substep: 0, engaged: [] }),
+}
+
+function migrateSoldiers(state: GameState) {
+  for (const attack of state.attacks) {
+    const raid = attack.raid
+    if (!raid?.step) continue
+    raid.step *= STEPS_PER_TICK / 2
+    const field = state.tiles.find((t) => t.id === attack.tileId)?.field
+    if (!field) continue
+    const occupied = new Set<number>()
+    for (const [id, post] of Object.entries(raid.defenders)) {
+      const unit = state.units.find((u) => u.id === id)
+      if (!unit) continue
+      guards(post, unit)
+      occupied.add(post.cell)
+    }
+    for (const group of raid.enemies) {
+      if (group.queued) continue
+      // Old wall maps could stack entire squads at a ladder. Keep the lead
+      // squad there and spread followers onto the nearest free approach.
+      if (occupied.has(group.cell)) {
+        const queue = [group.cell]
+        for (const cell of queue) {
+          if (!occupied.has(cell)) {
+            group.cell = cell
+            delete group.route
+            break
+          }
+          for (const n of neighbors(cell)) {
+            if (queue.includes(n) || field.blocked.includes(n)) continue
+            if (field.wall ? row(n) >= PARAPET : n === field.objective) continue
+            queue.push(n)
+          }
+        }
+      }
+      occupied.add(group.cell)
+      const members = raiders(group)
+      const ladder = raid.ladders.find((l) => l.climber === group.id)
+      if (ladder && members.length) {
+        // The first soldier resumes the reserved climb.
+        const lead = members.find((s) => s.slot === slotAt(group.cell, 7)) ?? members[0]
+        lead.ladderTop = ladder.top
+        ladder.climbing = lead.id
+      }
+    }
+  }
 }
 
 function migrateSquads(state: GameState) {
@@ -77,7 +126,7 @@ function migrateRaids(state: GameState, seed: number) {
       const guard = Math.min(rules.power, rules.defense)
       muster(raid, tile.field, { ...rules, power: left(guard) + left(rules.power - guard) })
       // Don't spawn the elapsed share again, even if this raid is later reinforced.
-      raid.step = 1
+      raid.step = attack.elapsed * 2
       raid.delay = 0
       raid.committed = rules.power
       raid.blocked = guard - left(guard)
@@ -105,6 +154,7 @@ export function parseSave(data: unknown): SaveData | null {
   const loaded = loadState(state)
   if (loaded && version < 14) migrateRaids(loaded, seed)
   if (loaded && version < 15) migrateSquads(loaded)
+  if (loaded && version < 17) migrateSoldiers(loaded)
   return loaded && { state: loaded, seed }
 }
 

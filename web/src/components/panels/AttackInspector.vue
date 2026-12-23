@@ -71,6 +71,7 @@ const reductionLabel = computed(() => {
         :aria-pressed="front.id === attack.id"
         @click="emit('select', front.id)"
       >
+        <strong v-if="front.elapsed === 0" class="new">New</strong>
         {{ position(tileById(front.tileId)) }} · {{ tileById(front.tileId)?.def.name }}
         <span class="danger">ATK {{ remainingPreview(front)?.incoming }}</span>
       </button>
@@ -111,6 +112,7 @@ const reductionLabel = computed(() => {
       <div class="target">
         <h2>{{ tile.def.name }}</h2>
         <div class="location">
+          <strong v-if="attack.elapsed === 0" class="new">New</strong>
           {{ position(tile) }} &nbsp; / &nbsp; {{ side }}
           {{ side === state.attackDirection ? 'face' : 'flank' }}
         </div>
@@ -190,6 +192,7 @@ const reductionLabel = computed(() => {
             </span>
             <strong class="danger">ATK {{ remainingPreview(front)?.incoming }}</strong>
           </span>
+          <strong v-if="front.elapsed === 0" class="new">New</strong>
           {{ front.enemy?.name ?? RAIDERS_NAME }} &nbsp; / &nbsp; {{ defenderNames(front) }}
         </button>
         <AssignedChips v-if="front.status === 'incoming'" :attack="front" />
@@ -257,6 +260,17 @@ h2 {
 
 .safe {
   color: $color-health;
+}
+
+.new {
+  display: inline-block;
+  margin-right: 0.35em;
+  padding: 0.1em 0.45em;
+  background: $color-accent;
+  color: $color-bg;
+  font-size: 0.9em;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
 }
 
 .incoming {

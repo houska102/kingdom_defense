@@ -103,6 +103,8 @@ export function createCity(progress: CampaignProgress, nextId: number, rng: Rng)
     phase: 'setup',
     day: 0,
     tick: 0,
+    substep: 0,
+    engaged: [],
     paused: false,
     speed: 1,
     gridSize: gridSizeFor(progress.cityIndex),

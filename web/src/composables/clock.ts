@@ -1,7 +1,7 @@
 export interface ClockOptions {
   /** Real milliseconds per tick. A change applies from the next `wake()` or timer step on. */
   interval: () => number
-  /** Whether time runs. Time spent stopped is never caught up. */
+  /** Whether time runs. A pause freezes fractional progress until the next wake. */
   running: () => boolean
   tick: () => void
   now?: () => number
@@ -30,49 +30,47 @@ export function createClock({
   let last = 0
   /** Interval in effect since `last`. */
   let ms = 0
-  /** Ticks owed, the fraction is progress towards the next one. */
-  let owed = 0
+  let fraction = 0
   let wasRunning = false
+  let started = false
+  let advancing = false
   let timer: ReturnType<typeof setTimeout> | undefined
 
-  function advance() {
-    const t = now()
-    owed = running() && wasRunning ? owed + (t - last) / ms : 0
-    last = t
-    ms = interval()
-    for (let ran = 0; running() && owed >= 1; ran++) {
-      if (ran === maxCatchUp) {
-        owed = 0
-        break
-      }
-      owed -= 1
-      tick()
-    }
-    wasRunning = running()
-    if (!wasRunning) owed = 0
-  }
-
-  function loop() {
-    advance()
-    timer = setTimeout(loop, (1 - owed) * ms)
-  }
-
-  function stop() {
+  function wake() {
+    // A tick can synchronously change the speed or pause the game.
+    if (!started || advancing) return
     clearTimeout(timer)
-    timer = undefined
+    advancing = true
+    try {
+      const t = now()
+      if (wasRunning) fraction += (t - last) / ms
+      last = t
+      // Avoid losing a step when fractional intervals sum to just under an integer.
+      const due = Math.floor(fraction + 1e-9)
+      fraction = Math.max(0, fraction - due)
+      for (let i = 0; i < Math.min(due, maxCatchUp) && started && running(); i++) tick()
+
+      wasRunning = started && running()
+      if (!wasRunning) return
+      ms = interval()
+      const delay = (1 - fraction) * ms - (now() - last)
+      timer = setTimeout(wake, Math.max(1, delay))
+    } finally {
+      advancing = false
+    }
   }
 
   return {
     start() {
-      stop()
+      started = true
+      fraction = 0
       wasRunning = false
-      loop()
+      wake()
     },
-    stop,
-    wake() {
-      if (timer === undefined) return
-      stop()
-      loop()
+    stop() {
+      started = false
+      clearTimeout(timer)
     },
+    wake,
   }
 }

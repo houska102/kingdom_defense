@@ -1,5 +1,5 @@
-import { distance, distances, HEIGHT, neighbors, WIDTH } from './battlefield'
-import type { Battlefield, Defender, Raider } from './types'
+import { distances, HEIGHT, neighbors, WIDTH } from './battlefield'
+import type { Battlefield, Raider, Soldier } from './types'
 
 // Terrain is immutable. Never include transient occupancy in this cache.
 const graphs = new WeakMap<Battlefield, number[][]>()
@@ -17,7 +17,6 @@ function graph(field: Battlefield) {
   return edges
 }
 
-/** A single reverse search serves every raider for this step. */
 function openRoutes(field: Battlefield, closed: Set<number>) {
   const edges = graph(field)
   const costs = new Int16Array(edges.length).fill(999)
@@ -33,24 +32,65 @@ function openRoutes(field: Battlefield, closed: Set<number>) {
   return costs
 }
 
-/** Follow the open approach, or advance to engage the blocker if all routes are held.
- * Queues wait for the next cell instead of walking through the squad ahead. */
-export function streetAdvance(field: Battlefield, defenders: Defender[], enemies: Raider[]) {
+function pathFrom(
+  field: Battlefield,
+  cell: number,
+  costs: Int16Array,
+  traffic?: Map<number, number>,
+) {
   const edges = graph(field)
+  const path: number[] = []
+  while (costs[cell] > 0) {
+    const next = traffic?.get(cell) ?? edges[cell].find((n) => costs[n] < costs[cell])
+    if (next === undefined) break
+    path.push(next)
+    cell = next
+  }
+  return path
+}
+
+// Where two columns meet, follow the existing column to the objective.
+// Otherwise two committed routes could face each other in a one-cell alley.
+type Walker = Pick<Soldier, 'cell' | 'route' | 'rerouted' | 'hp'>
+
+function trafficAhead(enemies: Walker[], except: Walker) {
+  const traffic = new Map<number, number>()
+  for (const e of enemies) {
+    if (e === except || !e.route || e.hp <= 0) continue
+    let cell = e.cell
+    for (const next of e.route) {
+      traffic.set(cell, next)
+      cell = next
+    }
+  }
+  return traffic
+}
+
+/** Plan before guards move so they can intercept the actual approach. A soldier
+ * can detour once around a new blocker. Friendly traffic only makes it wait. */
+export function planRoutes(
+  field: Battlefield,
+  defenders: Pick<Soldier, 'cell' | 'retreating'>[],
+  enemies: Walker[],
+) {
   const ordinary = distances(field, field.objective)
-  // Route around guarded posts, not every step of a pursuing squad. Replanning around
-  // its moving position makes the column reverse course each time the guard moves.
-  const held = new Set(defenders.filter((d) => !d.retreating).map((d) => d.home ?? d.cell))
+  const held = new Set(defenders.filter((d) => !d.retreating).map((d) => d.cell))
   const open = held.size ? openRoutes(field, held) : ordinary
-  const taken = new Set(enemies.filter((e) => !e.queued && e.hp > 0).map((e) => e.cell))
-  for (const d of defenders) taken.add(d.cell)
-  return (enemy: Raider) => {
-    const costs = open[enemy.cell] < 999 ? open : ordinary
-    const next = edges[enemy.cell].find((n) => costs[n] < costs[enemy.cell] && !taken.has(n))
-    if (next === undefined) return
-    taken.delete(enemy.cell)
-    enemy.cell = next
-    taken.add(next)
+  for (const enemy of enemies) {
+    if (enemy.hp <= 0) continue
+    if (!enemy.route) {
+      enemy.route = pathFrom(
+        field,
+        enemy.cell,
+        open[enemy.cell] < 999 ? open : ordinary,
+        trafficAhead(enemies, enemy),
+      )
+    } else if (!enemy.rerouted && open[enemy.cell] < 999 && enemy.route.some((n) => held.has(n))) {
+      const detour = pathFrom(field, enemy.cell, open, trafficAhead(enemies, enemy))
+      if (detour.some((n) => held.has(n))) continue
+      enemy.route = detour
+      enemy.rerouted = true
+    }
   }
 }
 
@@ -64,104 +104,14 @@ export function admitQueues(enemies: Raider[], occupied: Set<number>) {
   }
 }
 
-/** Track a threat along its natural street until it actually turns off that route.
- * Checking the route with the guard removed prevents the guard's own presence
- * from making its street look empty. Includes squads queued at the entrance. */
-export function approachThreatened(field: Battlefield, home: number, enemies: Raider[]) {
-  const edges = graph(field)
-  const costs = distances(field, field.objective)
-  return enemies.some((e) => {
-    if (e.hp <= 0) return false
-    let cell = e.cell
-    while (costs[cell] >= costs[home]) {
-      if (cell === home) return true
-      const next = edges[cell].find((n) => costs[n] < costs[cell])
-      if (next === undefined) break
-      cell = next
-    }
-    return false
-  })
-}
-
-/** Search from one defender, remembering the first step to each reachable cell. */
-function reachable(field: Battlefield, from: number, occupied: Set<number>) {
-  const edges = graph(field)
-  const first = new Int16Array(edges.length).fill(-1)
-  const cells = [from]
-  first[from] = from
-  for (const cell of cells) {
-    for (const n of edges[cell]) {
-      if (first[n] !== -1 || occupied.has(n) || n === field.objective) continue
-      first[n] = cell === from ? n : first[cell]
-      cells.push(n)
-    }
+/** Aim for the first point a guard can reach before the raider passes it.
+ * If a queue stalls the column, close the remaining distance to make contact. */
+export function intercept(field: Battlefield, from: number, enemy: Walker) {
+  const route = enemy.route ?? []
+  const costs = distances(field, from)
+  if (costs[enemy.cell] <= 1) return enemy.cell
+  for (let i = 0; i < route.length - 1; i++) {
+    if (costs[route[i]] <= i + 1) return route[i] === from ? enemy.cell : route[i]
   }
-  return { first, cells }
-}
-
-export function guardStep(
-  field: Battlefield,
-  post: Defender,
-  enemies: Raider[],
-  occupied: Set<number>,
-) {
-  const home = post.home ?? post.cell
-  const hold = approachThreatened(field, home, enemies)
-  if (hold && home === post.cell) return
-  const costs = distances(field, field.objective)
-  const { first, cells } = reachable(field, post.cell, occupied)
-  let goal = home
-  if (!hold) {
-    let best = Infinity
-    for (const e of enemies) {
-      if (e.hp <= 0 || e.queued || costs[e.cell] >= best) continue
-      const intercept = cells.find((c) => distance(c, e.cell) === 1)
-      if (intercept === undefined) continue
-      goal = intercept
-      best = costs[e.cell]
-    }
-  }
-  if (first[goal] < 0) {
-    // The post may already be occupied. Close to the nearest reachable side.
-    const toPost = distances(field, home)
-    goal = cells.reduce((a, b) => (toPost[a] <= toPost[b] ? a : b))
-  }
-  occupied.delete(post.cell)
-  post.cell = first[goal]
-  occupied.add(post.cell)
-}
-
-/** Retreat toward the objective, on the sheltered side of a fresh squad.
- * In a one-cell street, the reserve can trade places with the exhausted guard. */
-export function streetFallback(
-  field: Battlefield,
-  post: Defender,
-  fresh: Defender[],
-  occupied: Set<number>,
-) {
-  const costs = distances(field, field.objective)
-  const { first, cells } = reachable(field, post.cell, occupied)
-  const behind = cells.find((cell) =>
-    fresh.some((ally) => distance(cell, ally.cell) === 1 && costs[cell] < costs[ally.cell]),
-  )
-  if (behind !== undefined) {
-    occupied.delete(post.cell)
-    post.cell = first[behind]
-    occupied.add(post.cell)
-    return
-  }
-  const ally = fresh.find(
-    (f) => distance(f.cell, post.cell) === 1 && costs[f.cell] < costs[post.cell],
-  )
-  if (ally) {
-    const old = post.cell
-    post.cell = ally.cell
-    ally.cell = old
-  } else {
-    const cover = cells.find((cell) => fresh.some((f) => distance(cell, f.cell) === 1))
-    if (cover === undefined) return
-    occupied.delete(post.cell)
-    post.cell = first[cover]
-    occupied.add(post.cell)
-  }
+  return enemy.cell
 }

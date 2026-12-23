@@ -76,8 +76,9 @@ Tile battlefields:
     - The mini-map uses the city’s painted textures, faction fog, portraits and gold deployment highlights.
 - Deployment (desktop and mobile):
     - Each defender card deploys a squad of 4–8 soldiers. Enemy units arrive in squads of 4–8 too.
-      A squad occupies one cell, moves and falls back together, and shares its stats. Its size does not multiply damage.
-      The initial size is stable across placement changes, forecasts and reloads. HP loss thins the formation; endurance loss does not.
+      Deploy the squad in one cell. Each soldier then moves, targets, attacks, retreats and takes damage independently.
+      Cells contain 3 x 3 movement spaces. The initial size is stable across placement changes, forecasts and reloads.
+      Divide the squad's stats among its soldiers so size does not multiply damage. Round remaining HP and endurance up on the card.
       Surviving cards muster their squad again on the next deployment, keeping the card's remaining HP and endurance.
     - Select a squad, then click or tap a highlighted empty cell. Street maps allow streets and courtyards in the rear six rows, not buildings.
       With a ranged squad selected, hover or focus a gold cell to preview clear shots in blue. Tapping to place also shows the firing lanes.
@@ -90,55 +91,57 @@ Tile battlefields:
     - Each point of effective attack normally creates a raiding squad with 3 HP and 1 breach damage.
       At most 12 enemy squads are active per front. Larger forces concentrate extra power and HP into stronger squads.
     - On street maps, raiders split between the marked entrances. +N shows how many squads are waiting outside each entrance.
-      Queued squads cannot fight or be shot. Squads enter as space opens and cannot stack or pass through another squad in a choke.
+      Queued squads cannot fight or be shot. Squads enter as space opens. Each soldier reserves a separate space.
       Raiders prefer an open route around a defended street. If every route is held, they fight their way through.
-    - Squads move one cell per step along reachable routes toward the building. They fight adjacent defenders.
-      An enemy squad that reaches the building strikes once and leaves. Building defense is spent once across the whole raid.
+      Each soldier can reroute once per battle. Switching because a ladder was raised does not count.
+    - Soldiers move about two cells per city tick along reachable routes toward the building. They fight nearby defenders.
+      Each raider reaching the building contributes its share of breach damage once and leaves. Whole points spend building defense once across the raid.
       Example: five one-point breaches against defense 3 deal 2 building damage, not zero.
-    - Melee defenders remember their street post. They hold while an enemy is approaching along that route or queued to enter it.
-      When clear, they pursue reachable flankers through the streets, prioritizing those closest to the objective.
-      They return when their approach is threatened again or the flank clears. Exhaustion takes priority over pursuit.
-    - A melee exchange deals defender strength to the raider and costs the defender 1 endurance, then HP.
+    - Melee defenders move to intercept raiders along their routes, prioritizing those closest to breaching.
+      Queued enemies do not pin guards at their posts. Exhaustion takes priority over pursuit.
+    - Melee swings have a half-tick cooldown. Each soldier deals its share of strength or endurance damage, then HP damage.
       Blows are simultaneous. A killing melee strike can still cost the defender. Actual contact determines who takes hits.
     - At zero endurance, a defender falls back behind allies with endurance. When none remain, exhausted defenders rejoin using HP.
       Retreat follows walkable streets and can swap a tired guard with a fresh reserve in a narrow alley.
       Retreat does not restore endurance. An exhausted defender fighting alone stays in combat.
-    - Ranged squads fire one volley per city tick at the nearest visible enemy in range. A volley costs 1 ammo regardless of squad size.
+    - Each ranged soldier can shoot once per city tick at a visible enemy in range. A shot costs one of that soldier's arrows.
       On street maps they cannot shoot through buildings, the objective or closed diagonal corners. No clear target means no ammo spent.
-      Each volley deals strength plus the ranged bonus. Empty quivers mean melee with no shot bonus.
+      Each arrow deals its share of strength plus the ranged bonus. Empty quivers mean melee with no shot bonus.
       Ammunition refills on the next deployment, not on a day change, pause or reload.
     - Merged attacks reinforce the existing party without resetting casualties, ladders or spent building defense.
-    - Saves include terrain, street entrances, queues, original guard posts, movement, damage, ammo, fallback and ladders.
+    - Saves include tick progress, terrain, queues, guard posts, soldier positions, targets, cooldowns, damage, ammo, fallback and ladders.
       Older saves keep damage already taken and only the remaining raid.
 - Wall, Stockade, Bastion and Last Bastion:
     - Six open rows facing the attackers, a continuous walkable parapet across row 7 and two reserve rows.
       No roads, gates, gaps or paths around the ends. Deploy on or behind the wall only.
     - Defenders on the parapet and in both rows behind the ramparts take 50% less damage. Half hits carry over between all three rows.
-      Archers can shoot over the wall during the approach. Melee defenders can hold the ladder tops.
+      Archers can shoot over the wall during the approach. Melee defenders guard their ladder top while its carrier approaches.
     - One ladder below 5 attack power, two from 5 onward. Carriers and intended positions are marked during deployment.
       Another attacker can recover a fallen carrier's ladder. It must reach the base and be raised before use.
-    - Only one squad can climb each ladder at a time. Reaching the base never hurts the tile.
-      Only a squad that gets past the parapet defenders can strike the wall once and leave.
+    - Only one soldier can climb each ladder at a time. Reaching the base never hurts the tile.
+      Only a soldier that gets past the parapet defenders can strike the wall once and leave.
 
 Ticks:
 
 - the battle runs in real time, 1 tick per second at 1x (2x and 4x speed available)
-    - pause / resume button, space toggles it on desktop, a hidden tab pauses the game
+    - pause / resume button, space toggles it even in the Defend dialog or on a focused button, a hidden tab pauses the game
 - ticks run in battle unless paused or waiting for an event or notice. Watching a battlefield does not pause it.
 - 20 ticks make a day, the day replaces the old turn
 - each tick in order:
-    1. every active battlefield advances two movement/combat steps, visible or not
-    2. units at 0 health die, fights that are over (or whose tile fell) end and free their defenders
-    3. the city fall check
+    1. elapsed time drives 20 fixed updates per city tick (50 ms at 1x), independent of frame rate
+       all active fronts advance as data; only the visible battlefield interpolates and draws soldiers and shots
+    2. each update, units at 0 health die, fights that are over (or whose tile fell) end and free their defenders
+    3. check for city fall immediately. Run the following only at city tick boundaries:
     4. idle units regain endurance (every 5 ticks)
     5. timed tiles trigger (Field Hospital, Trebuchet, Kennels)
     6. the last tick of the day ends the day, any other tick can spawn attacks
 - new attack:
-    - arrives as incoming and pauses the game, the Defend modal opens for it
+    - arrives as incoming and pauses the game, the Defend modal opens for it. New tabs are marked for that tick.
     - defenders can be sent and moved freely while it is incoming
     - resuming starts every incoming fight with the defenders it has
 - fight:
     - no fixed duration. Ends when all raiders have died or left, or the building is destroyed
+    - a viewed battle shows the last tick and its result before returning to the city or opening a new attack
     - defenders are locked until it ends, free units can still be rushed in as reinforcements
         - rushed in units fight at half strength (rounded up) for the rest of that fight, marked with ½
         - only their own strength is halved (passives included), shot bonus and Banner stay full
@@ -265,7 +268,7 @@ Campaign (10 cities):
 - unlockable tiles: Bastion, Infirmary, Stockade, Ballista Tower, Militia Center, Chapel, Last Bastion, Mercenary Camp, Granary, Field Hospital, Trebuchet, Kennels, Signal Beacon
     - a tile can have more than one passive
     - Chapel (0 def, 4 HP): while standing, events are 80% good instead of 70%
-    - Last Bastion (4 def, 8 HP): cant be attacked while another standing tile shares its lane
+    - Last Bastion (4 def, 8 HP): protected while another standing tile shares its row across the front
         - still blocks the lane, so tiles behind it stay shielded
         - if nothing else can be attacked it gets attacked anyway
     - Mercenary Camp (1 def, 4 HP): two passives

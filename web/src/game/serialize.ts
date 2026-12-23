@@ -1,5 +1,6 @@
 import { WIDTH } from './battlefield'
 import { BATTLE_EVENT_DEFS, ENEMY_DEFS, EVENT_DEFS } from './data'
+import { STEPS_PER_TICK } from './raid'
 import type {
   Attack,
   BattleEvent,
@@ -255,6 +256,7 @@ const ARRAY_FIELDS = [
   'tiles',
   'units',
   'attacks',
+  'engaged',
   'pickedUnitDefIds',
   'battleEventIds',
   'pendingEvents',
@@ -267,12 +269,36 @@ const ARRAY_FIELDS = [
   'cart',
 ] as const
 
+function validRoster(group: unknown) {
+  if (!isRecord(group)) return false
+  if (group.members === undefined) return true
+  return (
+    Number.isInteger(group.size) &&
+    Number(group.size) > 0 &&
+    Array.isArray(group.members) &&
+    group.members.length === group.soldiers &&
+    group.members.every(
+      (s) =>
+        isRecord(s) &&
+        typeof s.id === 'string' &&
+        ['cell', 'slot', 'x', 'y', 'hp', 'endurance', 'power', 'cooldown'].every((k) =>
+          Number.isFinite(s[k]),
+        ) &&
+        (s.route === undefined || Array.isArray(s.route)),
+    )
+  )
+}
+
 /** Checks the fields the game can't run without. Definitions are checked by `loadState`. */
 export function isSavedState(value: unknown): value is SavedState {
   if (!isRecord(value)) return false
   return (
     PHASES.includes(value.phase as Phase) &&
     typeof value.paused === 'boolean' &&
+    typeof value.substep === 'number' &&
+    Number.isInteger(value.substep) &&
+    value.substep >= 0 &&
+    value.substep < STEPS_PER_TICK &&
     NUMBER_FIELDS.every((key) => typeof value[key] === 'number') &&
     ARRAY_FIELDS.every((key) => Array.isArray(value[key])) &&
     (value.tiles as unknown[]).every((tile) => {
@@ -303,9 +329,11 @@ export function isSavedState(value: unknown): value is SavedState {
         raid === undefined ||
         (isRecord(raid) &&
           isRecord(raid.defenders) &&
+          Object.values(raid.defenders).every(validRoster) &&
           typeof raid.step === 'number' &&
           typeof raid.committed === 'number' &&
           Array.isArray(raid.enemies) &&
+          raid.enemies.every(validRoster) &&
           Array.isArray(raid.ladders) &&
           Array.isArray(raid.shots))
       )

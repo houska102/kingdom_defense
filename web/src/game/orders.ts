@@ -7,7 +7,6 @@ import {
   canEscape,
   canHireMercenary,
   currentEvent,
-  currentNotice,
   defs,
   isUnitLocked,
   mercenaryCost,
@@ -86,11 +85,11 @@ export function acknowledgeEvent(g: Game) {
   }
 }
 
-/** Drops the shown notice. The last one lets time run again unless new attacks wait for orders. */
+/** Don't undo a manual pause or start a new attack when dismissing a notice. */
 export function acknowledgeNotice(g: Game) {
   const { state } = g
-  if (!currentNotice(g)) return
-  state.notices.shift()
+  const notice = state.notices.shift()
+  if (!notice || notice.keepPaused) return
   if (state.notices.length === 0 && state.phase === 'battle' && !awaitingOrders(g)) {
     state.paused = false
   }

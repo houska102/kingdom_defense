@@ -1,8 +1,8 @@
-import { reachableOpenCells } from '@/game/attacks'
+import { neighborCell, reachableOpenCells } from '@/game/attacks'
 import { flankSides, isWall, roadLinks, wallLinks } from '@/game/cityLayout'
 import { TICK_MS } from '@/game/data'
 import type { Direction, EnemyFaction, GameState, Tile } from '@/game/types'
-import { tileFootprint } from './footprint'
+import { tileFootprint, wallSection } from './footprint'
 import {
   cellBox,
   chargeStart,
@@ -29,7 +29,7 @@ export interface SceneTile {
   defId: string
   ruined: boolean
   /** Sides joined to a neighbouring wall or a cliff, only set on wall and fortified tiles. */
-  links: Direction[]
+  links: ReturnType<typeof wallSection>[]
   /** Directions of the roads passing through a wall tile. */
   gates: GateAxis[]
 }
@@ -43,6 +43,7 @@ export interface Scene {
 
 export function buildScene(tiles: Tile[], gridSize: number, direction: Direction): Scene {
   const walls = wallLinks(tiles, gridSize, flankSides(direction))
+  const ids = new Map(tiles.map((t) => [t.cell, t.def.id]))
   const roads = roadLinks(tiles, gridSize)
   const wallCells = new Set(tiles.filter(isWall).map((t) => t.cell))
   const gates = new Map<number, GateAxis[]>()
@@ -59,7 +60,10 @@ export function buildScene(tiles: Tile[], gridSize: number, direction: Direction
       cell: tile.cell,
       defId: tile.def.id,
       ruined: tile.health <= 0,
-      links: walls.get(tile.cell) ?? [],
+      links: (walls.get(tile.cell) ?? []).map((side) => {
+        const next = neighborCell(tile.cell, side, gridSize)
+        return wallSection(side, tile.def.id, next === undefined ? undefined : ids.get(next))
+      }),
       gates: gates.get(tile.cell) ?? [],
     })),
     roads,

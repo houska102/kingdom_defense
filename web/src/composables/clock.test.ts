@@ -39,19 +39,19 @@ describe('createClock', () => {
     expect(game.ticks).toBe(4)
   })
 
-  it('drops a backlog beyond maxCatchUp', () => {
+  it('drops whole steps beyond maxCatchUp but retains the fraction', () => {
     const { game, clock } = setup({ maxCatchUp: 4 })
     clock.start()
-    vi.setSystemTime(Date.now() + 60_000)
+    vi.setSystemTime(Date.now() + 60_250)
     vi.advanceTimersByTime(1000)
     expect(game.ticks).toBe(4)
-    vi.advanceTimersByTime(999)
+    vi.advanceTimersByTime(749)
     expect(game.ticks).toBe(4)
     vi.advanceTimersByTime(1)
     expect(game.ticks).toBe(5)
   })
 
-  it('never catches up time spent paused, and restarts the interval on resume', () => {
+  it('freezes partial progress and excludes time spent paused', () => {
     const { game, clock } = setup()
     clock.start()
     vi.advanceTimersByTime(900)
@@ -62,10 +62,37 @@ describe('createClock', () => {
 
     game.running = true
     clock.wake()
-    vi.advanceTimersByTime(999)
+    vi.advanceTimersByTime(99)
     expect(game.ticks).toBe(0)
     vi.advanceTimersByTime(1)
     expect(game.ticks).toBe(1)
+  })
+
+  it('scales the remaining fraction after a speed change while suspended', () => {
+    const { game, clock } = setup({ now: () => performance.now() })
+    game.interval = 50
+    clock.start()
+    vi.advanceTimersByTime(20)
+    game.running = false
+    clock.wake()
+    game.interval = 25
+    clock.wake()
+    vi.advanceTimersByTime(5000)
+    game.running = true
+    clock.wake()
+    vi.advanceTimersByTime(14)
+    expect(game.ticks).toBe(0)
+    vi.advanceTimersByTime(1)
+    expect(game.ticks).toBe(1)
+  })
+
+  it('keeps pace when substeps take fractional milliseconds', () => {
+    const { game, clock } = setup({ now: () => performance.now(), interval: () => 12.5 })
+    clock.start()
+    vi.advanceTimersByTime(249)
+    expect(game.ticks).toBe(19)
+    vi.advanceTimersByTime(1)
+    expect(game.ticks).toBe(20)
   })
 
   it('stops catching up when a tick pauses the game', () => {
@@ -73,12 +100,14 @@ describe('createClock', () => {
       tick: () => {
         game.ticks++
         game.running = false
+        clock.wake()
       },
     })
     clock.start()
     vi.setSystemTime(Date.now() + 3000)
     vi.advanceTimersByTime(1000)
     expect(game.ticks).toBe(1)
+    expect(vi.getTimerCount()).toBe(0)
   })
 
   it('keeps the progress of the current tick when the speed changes', () => {

@@ -2,7 +2,6 @@ import {
   canShoot,
   distance,
   distances,
-  neighbors,
   PARAPET,
   protectedByWall,
   row,
@@ -14,11 +13,12 @@ import { RUSH_STRENGTH_FACTOR } from './data'
 import { absorbCost, enemyAttackBonus, enemyPassive } from './enemies'
 import { tileDefense } from './entities'
 import { eventModifiers } from './events'
-import { admitQueues, guardStep, streetAdvance, streetFallback } from './streetCombat'
-import { applyAbsorbed } from './ticks'
-import type { Attack, Battlefield, Defender, Ladder, Raid, Raider, Tile, Unit } from './types'
+import { admitQueues, intercept, planRoutes } from './streetCombat'
+import { gap, guards, march, POINT, raiders, slotAt, touches, updateCard, walk } from './soldiers'
+import type { Attack, Battlefield, Raid, Soldier, Tile, Unit } from './types'
 
-export const STEPS_PER_TICK = 2
+export const STEPS_PER_TICK = 20
+const MELEE = STEPS_PER_TICK / 2
 
 export interface RaidContext extends StrengthContext {
   cityReduction: number
@@ -62,16 +62,16 @@ export function createRaid(delay: number): Raid {
 export function copyRaid(raid: Raid): Raid {
   return {
     ...raid,
-    enemies: raid.enemies.map((e) => ({ ...e })),
+    enemies: raid.enemies.map((e) => ({ ...e, members: e.members?.map((s) => ({ ...s })) })),
     ladders: raid.ladders.map((l) => ({ ...l })),
-    defenders: Object.fromEntries(Object.entries(raid.defenders).map(([id, d]) => [id, { ...d }])),
+    defenders: Object.fromEntries(
+      Object.entries(raid.defenders).map(([id, d]) => [
+        id,
+        { ...d, members: d.members?.map((s) => ({ ...s })) },
+      ]),
+    ),
     shots: [],
   }
-}
-
-/** One formation shares HP, strength and a cell. Endurance damage costs no soldiers. */
-function survivors(soldiers: number, before: number, after: number) {
-  return after <= 0 ? 0 : Math.ceil((soldiers * after) / before)
 }
 
 /** Keep ranks bounded even on a late-game merge. Larger parties field tougher squads. */
@@ -91,9 +91,13 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
     const enemy = enemies[i]
     const lost = Math.min(-change, enemy.power)
     enemy.power -= lost
-    const before = enemy.hp
     enemy.hp = Math.min(enemy.hp, enemy.power * 3)
-    enemy.soldiers = survivors(enemy.soldiers, before, enemy.hp)
+    if (enemy.members && enemy.power) {
+      for (const s of enemy.members) {
+        s.power = Math.min(s.power, (enemy.power * POINT) / enemy.size!)
+        s.hp = Math.min(s.hp, s.power * 3)
+      }
+    }
     if (!enemy.power) enemies.pop()
     change += lost
   }
@@ -101,9 +105,14 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
     (a, b) => Math.abs(a - field.entry) - Math.abs(b - field.entry),
   )
   const entries = field.entries
+  const occupied = new Set(
+    [...Object.values(raid.defenders), ...enemies.filter((e) => !e.queued)].flatMap(
+      (group) => group.members?.map((s) => s.cell) ?? [group.cell],
+    ),
+  )
   const free = entries
     ? columns.map((_, i) => entries[(raid.nextId - 1 + i) % entries.length])
-    : columns.filter((cell) => !enemies.some((e) => e.cell === cell))
+    : columns.filter((cell) => !occupied.has(cell))
   let count = Math.min(free.length, WIDTH - enemies.length, change)
   for (const cell of free) {
     if (count <= 0) break
@@ -123,13 +132,16 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
     const rear = enemies[enemies.length - 1]
     rear.power += change
     rear.hp += 3 * change
+    if (rear.members) {
+      for (const s of rear.members) {
+        s.power += (change * POINT) / rear.members.length
+        s.hp += (3 * change * POINT) / rear.members.length
+      }
+    }
   }
-  if (entries) admitQueues(enemies, new Set(Object.values(raid.defenders).map((d) => d.cell)))
+  if (entries) admitQueues(enemies, occupied)
   if (!field.wall) return
-  if (raid.step) {
-    recoverLadders(raid)
-    return
-  }
+  if (raid.step) return
   const sites = [field.entry, field.entry < 6 ? 9 : 2, field.entry < 6 ? 0 : 11]
   for (let i = ladders.length; i < Math.min(ladderCount, enemies.length); i++) {
     const carrier = enemies[i]
@@ -141,8 +153,6 @@ export function muster(raid: Raid, field: Battlefield, rules: Rules) {
     })
   }
 }
-
-type Fighter = { unit: Unit; post: Defender }
 
 function nearest<T>(items: T[], score: (item: T) => number) {
   let best: T | undefined
@@ -157,225 +167,252 @@ function nearest<T>(items: T[], score: (item: T) => number) {
   return best
 }
 
-function move(field: Battlefield, from: number, goal: number, occupied?: Set<number>) {
-  const costs = distances(field, goal)
-  const options = neighbors(from).filter((c) => costs[c] < costs[from] && !occupied?.has(c))
-  const direct = nearest(options, (c) => costs[c] * 2 - Number(field.road.includes(c)))
-  if (direct !== undefined) return direct
-  if (!occupied || occupied.has(goal) || from === goal) return from
-  // A fresh ally can be directly between an exhausted fighter and its retreat cell.
-  const queue = [{ cell: from, first: from }]
-  const seen = new Set(occupied).add(from)
-  for (const { cell, first } of queue) {
-    for (const next of neighbors(cell)) {
-      if (seen.has(next) || costs[next] === 999) continue
-      if (next === goal) return first
-      seen.add(next)
-      queue.push({ cell: next, first: cell === from ? next : first })
-    }
-  }
-  return from
-}
-
-/** Recover a dropped ladder from the exact cell where its carrier fell. */
-function recoverLadders(raid: Raid) {
-  const live = new Set(raid.enemies.map((e) => e.id))
+/** Reserve one living carrier and one climber per ladder, even after casualties. */
+function assignLadders(raid: Raid, enemies: Soldier[]) {
   for (const ladder of raid.ladders) {
-    if (ladder.climber && !live.has(ladder.climber)) delete ladder.climber
-    if (ladder.raised || (ladder.carrier && live.has(ladder.carrier))) continue
-    const candidates = raid.enemies.filter(
-      (e) =>
-        row(e.cell) < PARAPET &&
-        !raid.ladders.some((l) => l.carrier === e.id || l.climber === e.id),
+    if (ladder.climbing && !enemies.some((s) => s.id === ladder.climbing)) {
+      delete ladder.climber
+      delete ladder.climbing
+    }
+    if (ladder.raised) continue
+    if (ladder.bearer && enemies.some((s) => s.id === ladder.bearer)) continue
+    const previous = raid.enemies.find((e) => e.id === ladder.carrier)
+    const eligible = enemies.filter(
+      (s) =>
+        row(s.cell) < PARAPET &&
+        !raid.ladders.some((l) => l.bearer === s.id || l.climbing === s.id),
     )
-    ladder.carrier = nearest(candidates, (e) => distance(e.cell, ladder.cell))?.id
+    const bearer = nearest(
+      eligible,
+      (s) => distance(s.cell, ladder.cell) - (previous?.members?.includes(s) ? 100 : 0),
+    )
+    ladder.bearer = bearer?.id
+    ladder.carrier = raid.enemies.find((e) => bearer && e.members?.includes(bearer))?.id
+    if (bearer) bearer.ladderTop = ladder.top
+  }
+  const available = raid.ladders.filter((l) => l.raised || l.bearer)
+  for (const s of enemies) {
+    if (row(s.cell) >= PARAPET || available.some((l) => l.bearer === s.id || l.climbing === s.id))
+      continue
+    const current = available.find((l) => l.top === s.ladderTop)
+    if (current?.raised) continue
+    const best = nearest(available, (l) => distance(s.cell, l.top - WIDTH) + (l.raised ? 0 : 2))
+    if (!current || best?.raised) s.ladderTop = best?.top
   }
 }
 
-function wallStep(field: Battlefield, raid: Raid, enemy: Raider) {
-  const carried = raid.ladders.find((l) => l.carrier === enemy.id)
-  if (carried) {
-    const base = carried.top - WIDTH
-    if (enemy.cell !== carried.cell) {
-      enemy.cell = move(field, enemy.cell, carried.cell)
-    } else if (enemy.cell !== base) {
-      carried.cell = enemy.cell = move(field, enemy.cell, base)
-    } else {
-      carried.raised = true
-      delete carried.carrier
-    }
-    return
-  }
-  const climbing = raid.ladders.find((l) => l.climber === enemy.id)
-  if (climbing) {
-    enemy.cell = climbing.top
-    delete climbing.climber
-    return
-  }
-  const ladder = nearest(
-    raid.ladders,
-    (l) => distance(enemy.cell, l.top - WIDTH) + (l.raised ? 0 : 2),
-  )
+function approachWall(s: Soldier, raid: Raid, field: Battlefield, occupied: Map<number, Soldier>) {
+  const ladder = raid.ladders.find((l) => l.top === s.ladderTop)
   if (!ladder) return
   const base = ladder.top - WIDTH
-  if (enemy.cell !== base) enemy.cell = move(field, enemy.cell, base)
-  else if (ladder.raised && !ladder.climber && !raid.enemies.some((e) => e.cell === ladder.top))
-    ladder.climber = enemy.id
-}
-
-function inReach(field: Battlefield, ladders: Ladder[], enemy: Raider, cell: number) {
-  if (field.wall && row(enemy.cell) < PARAPET) {
-    return ladders.some((l) => l.climber === enemy.id && l.top === cell)
+  const carrying = ladder.bearer === s.id
+  if (
+    carrying &&
+    (s.cell !== ladder.cell || (ladder.droppedSlot !== undefined && s.slot !== ladder.droppedSlot))
+  ) {
+    const slot = ladder.droppedSlot
+    const index =
+      slot === undefined ? undefined : (Math.floor(slot / (WIDTH * 3)) % 3) * 3 + (slot % 3)
+    walk(s, field, occupied, ladder.cell, index, true)
+    return
   }
-  return distance(enemy.cell, cell) <= 1
-}
-
-function hit(fighter: Fighter, field: Battlefield, cost: number) {
-  const { unit, post } = fighter
-  if (protectedByWall(field, post.cell)) {
-    const halves = cost + Number(!!post.halfHit)
-    post.halfHit = halves % 2 === 1
-    cost = Math.floor(halves / 2)
-  }
-  const before = unit.health
-  applyAbsorbed(unit, cost)
-  post.soldiers = survivors(post.soldiers, before, unit.health)
-}
-
-function retreat(field: Battlefield, fighters: Fighter[], occupied: Set<number>) {
-  const fresh = fighters.filter((f) => f.unit.health > 0 && f.unit.endurance > 0)
-  for (const { unit, post } of fighters) {
-    post.retreating = !unit.endurance && fresh.length > 0
-    if (!post.retreating) continue
-    if (field.entries) {
-      streetFallback(
-        field,
-        post,
-        fresh.map((f) => f.post),
-        occupied,
-      )
-      continue
+  if (s.slot !== slotAt(base, 7)) {
+    walk(s, field, occupied, base, 7, carrying)
+    if (carrying) {
+      ladder.cell = s.cell
+      ladder.droppedSlot = s.slot
     }
-    const cover = nearest(fresh, (f) => distance(post.cell, f.post.cell))!
-    const back = Math.min(8, row(cover.post.cell) + 1)
-    const spots = Array.from({ length: WIDTH }, (_, x) => back * WIDTH + x).filter(
-      (c) =>
-        (field.wall || c !== field.objective) &&
-        !field.blocked.includes(c) &&
-        (!occupied.has(c) || c === post.cell),
-    )
-    const goal = nearest(spots, (c) => distance(c, cover.post.cell))
-    if (goal === undefined) continue
-    occupied.delete(post.cell)
-    post.cell = move(field, post.cell, goal, occupied)
-    occupied.add(post.cell)
+    return
   }
+  if (carrying) {
+    ladder.raised = true
+    delete ladder.carrier
+    delete ladder.bearer
+    delete ladder.droppedSlot
+    return
+  }
+  if (!ladder.raised || ladder.climbing) return
+  ladder.climbing = s.id
+  ladder.climber = raid.enemies.find((e) => e.members?.includes(s))?.id
 }
 
-/** Exactly the same two movement/combat steps drive live ticks and forecasts. */
-export function advanceRaid(attack: Attack, tile: Tile, units: Unit[], ctx: RaidContext) {
+function breach(attack: Attack, tile: Tile, power: number, defense: number) {
+  const raid = attack.raid!
+  // Accumulate fractions across the raid, never round a single man up to a full breach.
+  const shares = (raid.breachShares ?? 0) + power
+  const whole = Math.floor(shares / POINT)
+  raid.breachShares = shares % POINT
+  const blocked = Math.min(whole, Math.max(0, defense - raid.blocked))
+  raid.blocked += blocked
+  const damage = Math.min(tile.health, whole - blocked)
+  tile.health -= damage
+  attack.tileDamageDealt += damage
+}
+
+/** Simulation only. The clock and speculative forecasts both call this exact step. */
+export function advanceRaidStep(attack: Attack, tile: Tile, units: Unit[], ctx: RaidContext) {
   const field = tile.field!
   const raid = attack.raid!
   const rules = raidRules(attack, tile, units, ctx)
   muster(raid, field, rules)
-  raid.shots = []
+  const waiting = raid.step++ < raid.delay * STEPS_PER_TICK
+  if (raid.step % STEPS_PER_TICK === 0) attack.elapsed++
+  raid.shots = raid.shots.filter((shot) => raid.step - (shot.step ?? 0) < 5)
   const hits = new Map<string, number>()
   let stopped = 0
-  for (let step = 0; step < STEPS_PER_TICK && raid.enemies.length && tile.health; step++) {
-    const waiting = raid.step++ < raid.delay * STEPS_PER_TICK
-    const living = units.filter((u) => u.health > 0)
-    const fighters = living.map((unit) => ({ unit, post: raid.defenders[unit.id] }))
-    const occupied = new Set(fighters.map((f) => f.post.cell))
-    if (!field.wall) occupied.add(field.objective)
-    if (field.entries) {
-      for (const enemy of raid.enemies) occupied.add(enemy.cell)
-      for (const entry of field.entries) occupied.add(entry)
-    }
-    retreat(field, fighters, occupied)
-    const active = fighters.filter((f) => !f.post.retreating)
-    const retaliation = new Map<number, Fighter>()
-    for (const fighter of active) {
-      const { unit, post } = fighter
-      if (post.ammo && step) continue
-      const target = nearest(raid.enemies, (e) => {
-        if (e.hp <= 0 || e.queued) return Infinity
-        if (post.ammo && !canShoot(field, post.cell, e.cell, unit.def)) return Infinity
-        return inReach(field, raid.ladders, e, post.cell) ? -1 : distance(post.cell, e.cell)
-      })
-      if (!post.ammo && field.entries) {
-        const before = post.cell
-        guardStep(field, post, raid.enemies, occupied)
-        if (post.cell !== before || !target || !inReach(field, raid.ladders, target, post.cell))
-          continue
-      }
-      if (!target) continue
-      let strength = Math.max(0, unitStrength(unit, living, ctx) + rules.bonus)
-      if (attack.rushed?.includes(unit.id)) strength = Math.ceil(strength * RUSH_STRENGTH_FACTOR)
-      if (post.ammo) {
-        post.ammo--
-        raid.shots.push({ from: post.cell, to: target.cell, soldiers: post.soldiers })
-        const passive = unit.def.passive
-        if (passive?.kind === 'attackReduction' && !enemyPassive(attack, 'ignoreUnitReduction'))
-          strength += passive.amount
-      } else if (inReach(field, raid.ladders, target, post.cell)) {
-        // Melee exchanges are simultaneous, including a killing blow.
-        retaliation.set(target.id, fighter)
-      } else {
-        const gap = distance(post.cell, target.cell)
-        let goal = target.cell
-        if (field.wall && row(target.cell) < PARAPET) {
-          const ladder = nearest(raid.ladders, (l) => distance(l.top, post.cell))
-          if (!ladder || distance(ladder.top, post.cell) > 4) continue
-          goal = ladder.top
-        } else if (gap > 4) continue
-        occupied.delete(post.cell)
-        post.cell = move(field, post.cell, goal, occupied)
-        occupied.add(post.cell)
-        continue
-      }
-      target.soldiers = survivors(target.soldiers, target.hp, target.hp - strength)
-      target.hp -= strength
-      if (target.hp <= 0) stopped += target.power
-    }
-    const advance = field.entries
-      ? streetAdvance(
-          field,
-          fighters.map((f) => f.post),
-          raid.enemies,
-        )
-      : undefined
-    for (const enemy of raid.enemies) {
-      if (enemy.queued) continue
-      const defender =
-        retaliation.get(enemy.id) ??
-        active.find((f) => f.unit.health > 0 && inReach(field, raid.ladders, enemy, f.post.cell)) ??
-        (advance &&
-          fighters.find((f) => f.unit.health > 0 && distance(enemy.cell, f.post.cell) === 1))
-      if (defender && (enemy.hp > 0 || retaliation.has(enemy.id))) {
-        hit(defender, field, absorbCost(attack))
-        hits.set(defender.unit.id, (hits.get(defender.unit.id) ?? 0) + 1)
-        continue
-      }
-      if (enemy.hp <= 0 || waiting) continue
-      if (field.wall && row(enemy.cell) < PARAPET) {
-        wallStep(field, raid, enemy)
-      } else if (field.wall || distance(enemy.cell, field.objective) <= 1) {
-        const blocked = Math.min(enemy.power, Math.max(0, rules.defense - raid.blocked))
-        raid.blocked += blocked
-        const damage = Math.min(tile.health, enemy.power - blocked)
-        tile.health -= damage
-        attack.tileDamageDealt += damage
-        enemy.hp = 0
-      } else if (advance) {
-        advance(enemy)
-      } else {
-        enemy.cell = move(field, enemy.cell, field.objective)
-      }
-    }
-    raid.enemies = raid.enemies.filter((e) => e.hp > 0)
-    if (field.entries) admitQueues(raid.enemies, new Set(fighters.map((f) => f.post.cell)))
-    if (field.wall) recoverLadders(raid)
+  const enemies = raid.enemies.flatMap((e) => (e.queued ? [] : raiders(e)))
+  const defenders = units.flatMap((u) => guards(raid.defenders[u.id], u))
+  const occupied = new Map<number, Soldier>()
+  for (const s of [...enemies, ...defenders]) {
+    occupied.set(s.slot, s)
+    if (s.cooldown) s.cooldown--
   }
-  attack.elapsed++
+  const fresh = defenders.filter((s) => s.endurance > 0)
+  for (const s of defenders) s.retreating = !s.endurance && fresh.length > 0
+  if (field.wall) assignLadders(raid, enemies)
+  else planRoutes(field, defenders, enemies)
+  const costs = distances(field, field.objective)
+  const contact = (s: Soldier, e: Soldier) =>
+    touches(s, e) &&
+    (!field.wall || row(e.cell) >= PARAPET || raid.ladders.some((l) => l.climbing === e.id))
+  const damage = new Map<Soldier, number>()
+  const strike = (target: Soldier, amount: number) =>
+    damage.set(target, (damage.get(target) ?? 0) + amount)
+  const owner = new Map<Soldier, string>()
+  for (const unit of units) {
+    const post = raid.defenders[unit.id]
+    let strength = Math.max(0, unitStrength(unit, units, ctx) + rules.bonus)
+    if (attack.rushed?.includes(unit.id)) strength = Math.ceil(strength * RUSH_STRENGTH_FACTOR)
+    const passive = unit.def.passive
+    const bonus =
+      passive?.kind === 'attackReduction' && !enemyPassive(attack, 'ignoreUnitReduction')
+        ? passive.amount
+        : 0
+    for (const s of post.members!) {
+      owner.set(s, unit.id)
+      if (s.retreating) {
+        delete s.target
+        const ally = nearest(fresh, (a) => gap(s, a))!
+        const behind = field.wall
+          ? Math.min(8, row(ally.cell) + 1) * WIDTH + (ally.cell % WIDTH)
+          : field.objective
+        if (field.wall || costs[s.cell] >= costs[ally.cell]) {
+          march(s, () => walk(s, field, occupied, behind, undefined, true), 1 / MELEE)
+        }
+        continue
+      }
+      if (s.ammo && s.cooldown) continue
+      const target = nearest(enemies, (e) => {
+        if (s.ammo) {
+          if (!canShoot(field, s.cell, e.cell, unit.def)) return Infinity
+          return gap(s, e) + ((damage.get(e) ?? 0) >= e.hp ? 100 : 0)
+        }
+        if (contact(s, e)) return gap(s, e) - 100
+        return (field.wall ? 0 : costs[e.cell]) + gap(s, e)
+      })
+      s.target = target?.id
+      if (target && (s.ammo || contact(s, target))) {
+        if (s.cooldown) continue
+        strike(target, ((strength + (s.ammo ? bonus : 0)) * POINT) / post.size!)
+        s.cooldown = s.ammo ? STEPS_PER_TICK : MELEE
+        if (s.ammo) {
+          s.ammo--
+          raid.shots.push({
+            from: s.cell,
+            to: target.cell,
+            soldiers: 1,
+            x: s.x,
+            y: s.y,
+            endX: target.x,
+            endY: target.y,
+            step: raid.step,
+          })
+        }
+      } else if (!s.ammo) {
+        const goal = field.wall
+          ? nearest(
+              raid.ladders.filter((l) => enemies.some((e) => e.ladderTop === l.top)),
+              (l) => distance(s.cell, l.top),
+            )?.top
+          : target && intercept(field, s.cell, target)
+        march(
+          s,
+          () =>
+            walk(s, field, occupied, goal ?? post.home ?? post.cell, field.wall ? 1 : undefined),
+          1 / MELEE,
+        )
+      }
+    }
+  }
+  for (const group of raid.enemies) {
+    if (group.queued) continue
+    for (const e of group.members!) {
+      const target = nearest(defenders, (s) => (contact(s, e) ? gap(s, e) : Infinity))
+      e.target = target?.id
+      if (target) {
+        if (!e.cooldown) {
+          const cost = (absorbCost(attack) * POINT) / group.size!
+          strike(target, protectedByWall(field, target.cell) ? cost / 2 : cost)
+          const id = owner.get(target)!
+          hits.set(id, (hits.get(id) ?? 0) + 1 / group.size!)
+          e.cooldown = MELEE
+        }
+        continue
+      }
+      if (waiting || (damage.get(e) ?? 0) >= e.hp) continue
+      march(
+        e,
+        () => {
+          if (field.wall && row(e.cell) < PARAPET) {
+            const climbing = raid.ladders.find((l) => l.climbing === e.id)
+            if (climbing) walk(e, field, occupied, climbing.top, 1)
+            else approachWall(e, raid, field, occupied)
+          } else if (field.wall || distance(e.cell, field.objective) <= 1) {
+            breach(attack, tile, e.power, rules.defense)
+            e.hp = 0
+          } else if (e.route?.length) walk(e, field, occupied, e.route[0])
+        },
+        1 / MELEE,
+      )
+    }
+  }
+  // Resolve simultaneous blows after both sides have selected their targets.
+  for (const [s, amount] of damage) {
+    const spent = Math.min(s.endurance, amount)
+    s.endurance -= spent
+    s.hp -= amount - spent
+    if (s.hp <= 0) stopped += s.power / POINT
+  }
+  for (const unit of units) updateCard(raid.defenders[unit.id], unit)
+  for (const group of raid.enemies) {
+    if (!group.members) continue
+    if (group.members.some((s) => s.hp <= 0)) group.members = group.members.filter((s) => s.hp > 0)
+    group.soldiers = group.members.length
+    group.cell = group.members[0]?.cell ?? group.cell
+    group.ladderTop = group.members[0]?.ladderTop
+    group.hp = Math.ceil(group.members.reduce((sum, s) => sum + s.hp, 0) / POINT)
+  }
+  if (raid.enemies.some((e) => e.hp <= 0)) raid.enemies = raid.enemies.filter((e) => e.hp > 0)
+  if (field.entries) {
+    const taken = new Set([...defenders, ...enemies].filter((s) => s.hp > 0).map((s) => s.cell))
+    admitQueues(raid.enemies, taken)
+  }
+  return { hits, stopped }
+}
+
+/** Convenience for advancing a whole tick in tests and forecasts. */
+export function advanceRaid(attack: Attack, tile: Tile, units: Unit[], ctx: RaidContext) {
+  const hits = new Map<string, number>()
+  let stopped = 0
+  for (let i = 0; i < STEPS_PER_TICK && tile.health; i++) {
+    const living = units.filter((u) => u.health > 0)
+    const step = advanceRaidStep(attack, tile, living, {
+      ...ctx,
+      fallenUnits: ctx.fallenUnits + units.length - living.length,
+    })
+    stopped += step.stopped
+    for (const [id, count] of step.hits) hits.set(id, (hits.get(id) ?? 0) + count)
+    if (!attack.raid!.enemies.length) break
+  }
   return { hits, stopped }
 }

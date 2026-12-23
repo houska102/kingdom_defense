@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch, watchEffect } from 'vue'
 import { art, loadTextures, unitArt, type Textures } from '@/canvas/art'
+import { BattleMotion, carryingLadder, squadFigures, type BattleFrame } from '@/canvas/battleMotion'
 import { drawBattleMap } from '@/canvas/drawBattleMap'
+import { battlePainter } from '@/canvas/drawBattlePieces'
 import { aura } from '@/canvas/drawTiles'
 import {
   canDeploy,
@@ -13,23 +15,31 @@ import {
   protectedByWall,
   WIDTH,
 } from '@/game/battlefield'
-import { RAIDERS_NAME } from '@/game/data'
+import { RAIDERS_NAME, TICK_MS } from '@/game/data'
 import { maxEndurance } from '@/game/entities'
-import { state, unitById, unitsOnAttack } from '@/game/store'
+import { STEPS_PER_TICK } from '@/game/raid'
+import { state, unitById } from '@/game/store'
 import type { Attack, Raider, Tile } from '@/game/types'
 
 const props = defineProps<{ tile: Tile; attack?: Attack; selected?: string; placed?: string }>()
 const emit = defineEmits<{ place: [cell: number]; select: [unitId: string] }>()
 
 const canvas = ref<HTMLCanvasElement>()
+const pieces = ref<HTMLCanvasElement>()
 const visible = ref(false)
+const reduced = ref(false)
 const hovered = ref<number>()
 const focused = ref<number>()
 const width = ref(0)
 const textures = shallowRef<Textures>()
 let intersection: IntersectionObserver
 let resize: ResizeObserver
+let preference: MediaQueryList
 let inView = false
+
+function syncMotion() {
+  reduced.value = preference.matches
+}
 
 function syncVisibility() {
   visible.value = inView && !document.hidden
@@ -41,6 +51,9 @@ function syncVisibility() {
 
 onMounted(() => {
   const el = canvas.value!
+  preference = window.matchMedia('(prefers-reduced-motion: reduce)')
+  syncMotion()
+  preference.addEventListener('change', syncMotion)
   intersection = new IntersectionObserver(([entry]) => {
     inView = entry.isIntersecting
     syncVisibility()
@@ -54,6 +67,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  cancelAnimationFrame(animation)
+  preference.removeEventListener('change', syncMotion)
   intersection.disconnect()
   resize.disconnect()
   document.removeEventListener('visibilitychange', syncVisibility)
@@ -73,11 +88,16 @@ watchEffect(() => {
 })
 
 const raid = computed(() => props.attack?.raid)
+// One invalidation per simulation update, even for raw member/ladder arrays.
+const view = computed(() => {
+  if (!visible.value || !props.tile.field || !props.attack || !raid.value) return
+  return { attack: props.attack.id, step: raid.value.step, raid: raid.value }
+})
 const defenders = computed(() => {
-  if (!props.attack) return []
-  return unitsOnAttack(props.attack.id).flatMap((unit) => {
-    const post = raid.value?.defenders[unit.id]
-    if (!post) return []
+  // The final frame outlives the orders that assigned these units.
+  return Object.entries(view.value?.raid.defenders ?? {}).flatMap(([id, post]) => {
+    const unit = unitById(id)
+    if (!unit) return []
     const endurance = maxEndurance(unit, state.fallenUnits)
     return [{ unit, post, endurance }]
   })
@@ -86,18 +106,16 @@ const defenders = computed(() => {
 // A replacement carrier can be on the way to a dropped ladder.
 const ladders = computed(
   () =>
-    raid.value?.ladders.map((ladder) => ({
+    view.value?.raid.ladders.map((ladder) => ({
       ...ladder,
-      dropped:
-        !ladder.raised &&
-        !raid.value?.enemies.some((e) => e.id === ladder.carrier && e.cell === ladder.cell),
+      dropped: !ladder.raised && !view.value?.raid.enemies.some((e) => carryingLadder(ladder, e)),
     })) ?? [],
 )
 
 // Street reserves wait off-map. Ladder stacks, in contrast, are already in play.
 const queued = computed(() => {
   const counts = new Map<number, number>()
-  for (const enemy of raid.value?.enemies ?? []) {
+  for (const enemy of view.value?.raid.enemies ?? []) {
     if (enemy.queued) counts.set(enemy.cell, (counts.get(enemy.cell) ?? 0) + 1)
   }
   return counts
@@ -106,7 +124,7 @@ const queued = computed(() => {
 const alternate = { orcs: 'orcBrawler', demons: 'demonFury', undead: 'specter' }
 const enemies = computed(() => {
   const groups = new Map<number, Raider[]>()
-  for (const enemy of raid.value?.enemies ?? []) {
+  for (const enemy of view.value?.raid.enemies ?? []) {
     if (enemy.queued) continue
     const group = groups.get(enemy.cell)
     if (group) group.push(enemy)
@@ -120,41 +138,75 @@ const enemies = computed(() => {
       group,
       soldiers: group.reduce((total, e) => total + e.soldiers, 0),
       hp: group.reduce((total, e) => total + e.hp, 0),
-      image: art[id % 2 ? alternate[faction.value] : faction.value],
       climbing: ladders.value.some((l) => group.some((e) => l.climber === e.id)),
-      carrying: ladders.value.some((l) => !l.dropped && group.some((e) => l.carrier === e.id)),
+      carrying: ladders.value.some(
+        (l) => !l.raised && !l.dropped && group.some((e) => l.carrier === e.id),
+      ),
       contested: defenders.value.some((d) => d.post.cell === cell),
     }
   })
 })
 
-// Only animate a volley when its tick actually occurred in this viewport.
-const firing = ref(false)
+const frame = computed<BattleFrame | undefined>(() => {
+  if (!view.value) return
+  const { attack, step, raid } = view.value
+  const figures = raid.enemies.flatMap((enemy) => {
+    const image = art[enemy.id % 2 ? alternate[faction.value] : faction.value]
+    const ladder = ladders.value.find((l) => !l.raised && !l.dropped && l.carrier === enemy.id)
+    return squadFigures(`e${enemy.id}`, enemy, image, ladder)
+  })
+  for (const { unit, post } of defenders.value)
+    figures.push(...squadFigures(`d${unit.id}`, post, unitArt(unit.def.id)))
+  return { attack, step, figures, shots: raid.shots }
+})
+
+// Only the transparent overlay repaints between steps. No per-frame Vue updates.
+const motion = new BattleMotion()
+const paint = shallowRef<ReturnType<typeof battlePainter>>()
+watchEffect(() => {
+  const el = pieces.value
+  if (!visible.value || !el || !textures.value || !width.value) {
+    paint.value = undefined
+    return
+  }
+  el.width = width.value
+  el.height = Math.round((width.value * HEIGHT) / WIDTH)
+  paint.value = battlePainter(el, textures.value)
+})
+
+let animation = 0
+const duration = computed(() =>
+  !visible.value || reduced.value || state.paused ? 0 : TICK_MS / STEPS_PER_TICK / state.speed,
+)
+
+function animate() {
+  animation = 0
+  if (!paint.value || !duration.value) return
+  motion.advance(performance.now())
+  paint.value(motion)
+  if (motion.moving) animation = requestAnimationFrame(animate)
+}
+
 watch(
-  () => (visible.value ? [props.attack?.id, raid.value?.step] : undefined),
-  (next, prev) => {
-    firing.value = !!next && !!prev && next[0] === prev[0] && next[1] !== prev[1]
+  [frame, paint, reduced, duration],
+  ([next, painter, reduce, interval], [previous, oldPainter, wasReduced]) => {
+    motion.advance(performance.now(), interval)
+    if (next !== previous || reduce !== wasReduced || !oldPainter || !painter)
+      motion.update(painter ? next : undefined, !!interval && !!oldPainter)
+    // Several fast-forward steps can arrive before the next display refresh.
+    if (painter && interval && motion.moving) {
+      if (!animation) animation = requestAnimationFrame(animate)
+    } else {
+      cancelAnimationFrame(animation)
+      animation = 0
+      painter?.(motion)
+    }
   },
+  { flush: 'post' },
 )
 
 function position(cell: number) {
   return { transform: `translate(${col(cell) * 100}%, ${row(cell) * 100}%)` }
-}
-
-function formation(count: number) {
-  const columns = Math.ceil(Math.sqrt(count))
-  return { '--columns': columns, '--rows': Math.ceil(count / columns) }
-}
-
-function arrow(from: number, to: number) {
-  const dx = col(to) - col(from)
-  const dy = row(to) - row(from)
-  return {
-    ...position(from),
-    '--dx': `${dx * 100}%`,
-    '--dy': `${dy * 100}%`,
-    '--angle': `${Math.atan2(dy, dx)}rad`,
-  }
 }
 
 // Keep the last deployment visible for touch users without leaving move mode active.
@@ -168,7 +220,7 @@ const lanes = computed(() => {
   const from =
     candidate !== undefined && canDeploy(props.tile, props.attack, candidate)
       ? candidate
-      : raid.value?.defenders[id]?.cell
+      : view.value?.raid.defenders[id]?.cell
   if (from === undefined) return
 
   const clear = new Set<number>()
@@ -287,6 +339,7 @@ function navigate(event: KeyboardEvent, cell: number) {
               <i class="ladder dropped" />
             </div>
           </template>
+          <canvas v-if="attack" ref="pieces" />
           <div
             v-for="enemy in enemies"
             :key="enemy.id"
@@ -294,15 +347,6 @@ function navigate(event: KeyboardEvent, cell: number) {
             :class="{ contested: enemy.contested }"
             :style="position(enemy.cell)"
           >
-            <!-- At a shared ladder cell show the leading squad and a queue count. -->
-            <span
-              class="formation"
-              :class="{ climbing: enemy.climbing }"
-              :style="formation(enemy.group[0].soldiers)"
-            >
-              <img v-for="n in enemy.group[0].soldiers" :key="n" :src="enemy.image" alt="" />
-            </span>
-            <i v-if="enemy.carrying" class="ladder carried" />
             <b v-if="enemy.group.length > 1" class="count">×{{ enemy.group.length }}</b>
             <b>{{ enemy.hp }}</b>
           </div>
@@ -313,9 +357,6 @@ function navigate(event: KeyboardEvent, cell: number) {
             :class="{ selected: unit.id === selected }"
             :style="position(post.cell)"
           >
-            <span class="formation" :style="formation(post.soldiers)">
-              <img v-for="n in post.soldiers" :key="n" :src="unitArt(unit.def.id)" alt="" />
-            </span>
             <b v-if="post.ammo !== undefined" class="ammo">{{ post.ammo }}</b>
             <b v-if="post.retreating" class="retreat">↓</b>
             <span class="bars">
@@ -323,24 +364,6 @@ function navigate(event: KeyboardEvent, cell: number) {
               <i :style="{ width: `${(100 * unit.endurance) / Math.max(1, endurance)}%` }" />
             </span>
           </div>
-          <template v-if="firing">
-            <svg
-              v-for="({ from, to, soldiers }, i) in raid?.shots"
-              :key="`${raid?.step}-${i}`"
-              class="piece shot"
-              :style="arrow(from, to)"
-              viewBox="0 0 100 100"
-            >
-              <g>
-                <path
-                  v-for="n in soldiers"
-                  :key="n"
-                  :transform="`translate(${(n % 3) * 16} ${50 + (n - (soldiers + 1) / 2) * 10}) scale(.55)`"
-                  d="M5 -10 22 -4H68L60 -15 99 0 60 15 68 4H22L5 10 11 0Z"
-                />
-              </g>
-            </svg>
-          </template>
         </div>
         <div
           class="grid"
@@ -480,7 +503,6 @@ button {
   left: 0;
   width: calc(100% / 12);
   height: calc(100% / 9);
-  transition: transform 215ms ease-out;
   font: 700 clamp(9px, 2cqw, 14px)/1.1 system-ui;
   b {
     position: absolute;
@@ -494,32 +516,16 @@ button {
     box-shadow: 0 1px 2px #000a;
   }
 }
-.formation {
-  position: absolute;
-  inset: 2%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  align-items: center;
-  img {
-    width: calc(100% / var(--columns));
-    height: calc(100% / var(--rows));
-    object-fit: contain;
-  }
-}
 .enemy {
-  background: radial-gradient(closest-side, var(--aura), transparent);
+  b {
+    border-bottom: 2px solid var(--aura);
+  }
   .count {
     inset: 0 0 auto auto;
     background: #331d11;
   }
   &.contested {
     z-index: 1;
-    .formation {
-      inset: 0 auto auto 0;
-      width: 56%;
-      height: 56%;
-    }
     b {
       inset: 38% auto auto 0;
     }
@@ -527,28 +533,9 @@ button {
       top: 0;
     }
   }
-  .formation {
-    filter: drop-shadow(0 2px 1px #000);
-    transition: translate 200ms;
-    &.climbing {
-      translate: 0 36%;
-    }
-  }
 }
 .defender {
-  .formation {
-    inset: 1% 3% 12%;
-  }
-  img {
-    max-height: calc(100% / var(--columns));
-    border-radius: 50%;
-    border: 1px solid #f4d594;
-    box-shadow: 0 1px 2px black;
-    object-fit: cover;
-    object-position: center top;
-    background: $color-bg;
-  }
-  &.selected .formation {
+  &.selected {
     box-shadow:
       0 0 0 2px $color-accent,
       0 0 2cqw #ffcb58;
@@ -597,43 +584,6 @@ button {
   }
   &.dropped {
     rotate: 52deg;
-  }
-  &.carried {
-    inset: 2% 58% 9% 8%;
-    rotate: 25deg;
-  }
-}
-.shot {
-  fill: #fff8c9;
-  filter: drop-shadow(0 0 2px #ff9b12);
-  animation: flight 235ms ease-out both;
-  g {
-    transform-origin: center;
-    rotate: var(--angle);
-  }
-}
-@keyframes flight {
-  0% {
-    translate: 0 0;
-  }
-  85%,
-  100% {
-    translate: var(--dx) var(--dy);
-  }
-  85% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .piece,
-  .enemy .formation {
-    transition: none;
-  }
-  .shot {
-    display: none;
   }
 }
 </style>

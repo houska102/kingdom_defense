@@ -2,7 +2,7 @@
  * The app's single game, made reactive for the UI. Game rules live in the domain modules
  * (queries, setup, battle, orders, draft, campaignFlow), which take the game as their first argument.
  */
-import { computed, reactive, watch } from 'vue'
+import { computed, markRaw, reactive, toRaw, watch } from 'vue'
 import * as battle from './battle'
 import * as flow from './campaignFlow'
 import * as draft from './draft'
@@ -12,7 +12,7 @@ import * as q from './queries'
 import { createRng } from './rng'
 import { createSaver, loadSave, writeSave } from './save'
 import * as setup from './setup'
-import type { Attack } from './types'
+import type { Attack, Tile } from './types'
 import * as upgrades from './upgrades'
 
 export type { EscapeStatus, EventImpact } from './queries'
@@ -86,18 +86,46 @@ export const awaitingOrders = bind(q.awaitingOrders)
 export const isLockedElsewhere = bind(q.isLockedElsewhere)
 export const unitsAvailableFor = bind(q.unitsAvailableFor)
 export const canEscape = bind(q.canEscape)
-export const escapeStatus = bind(q.escapeStatus)
 
-/** Previews of every attack, resolved once per change and shared by every view that shows them. */
+/** While running, resimulate only on city ticks or changes to the orders or fronts. */
+function forecast<T>(attack: Attack, query: (g: Game, attack: Attack) => T) {
+  const revision = computed(() => ({
+    running: canTick(),
+    tick: state.tick,
+    fallen: state.fallenUnits,
+    tiles: state.tiles.length,
+    orders: state.assignments[attack.id]?.slice(),
+  }))
+  return computed<{ key: typeof revision.value; result: T }>((previous) => {
+    const key = revision.value
+    if (!key.running) return { key, result: query(game, attack) }
+    // Nested arrays can still contain proxies after filtering. Ignore movement invalidations.
+    if (previous?.key === key) return previous
+    return { key, result: query(toRaw(game), toRaw(attack)) }
+  })
+}
+
 const previews = computed(
   () =>
     new Map(
-      state.attacks.map((attack) => [attack.id, computed(() => q.remainingPreview(game, attack))]),
+      state.attacks.map((attack) => [
+        attack.id,
+        {
+          combat: forecast(attack, q.remainingPreview),
+          escape: forecast(attack, (g, a) => q.escapeStatus(g, q.tileById(g, a.tileId)!)),
+        },
+      ]),
     ),
 )
 
 export const remainingPreview = (attack: Attack) =>
-  previews.value.get(attack.id)?.value ?? q.remainingPreview(game, attack)
+  previews.value.get(attack.id)?.combat.value.result ?? q.remainingPreview(game, attack)
+
+export function escapeStatus(tile: Tile): q.EscapeStatus {
+  const attack = attackOnTile(tile.id)
+  if (!attack || attack.tileDamageDealt > 0) return q.escapeStatus(game, tile)
+  return previews.value.get(attack.id)!.escape.value.result
+}
 
 export const previewAttack = remainingPreview
 
@@ -116,11 +144,28 @@ export const startCity = bind(setup.startCity)
 // Battle
 
 export const holdTicks = bind(battle.holdTicks)
+export const ticksHeld = () => game.tickHolds > 0
 export const pause = bind(battle.pause)
 export const resume = bind(battle.resume)
 export const togglePause = bind(battle.togglePause)
 export const setSpeed = bind(battle.setSpeed)
-export const tick = bind(battle.tick)
+// The map samples the roster on raid.step. Avoid tracking every coordinate
+// through Vue and the deep save watcher, including on unwatched fronts.
+export function step() {
+  battle.step(game)
+  for (const attack of state.attacks) {
+    const raid = toRaw(attack.raid)
+    if (!raid) continue
+    for (const squad of [...raid.enemies, ...Object.values(raid.defenders)]) {
+      if (squad.members) markRaw(toRaw(squad.members))
+    }
+  }
+}
+export function tick() {
+  do {
+    step()
+  } while (state.substep !== 0 && canTick())
+}
 export const unassignUnit = bind(orders.unassignUnit)
 export const assignUnit = bind(orders.assignUnit)
 export const toggleDefend = bind(orders.toggleDefend)

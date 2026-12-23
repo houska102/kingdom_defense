@@ -1,4 +1,4 @@
-import { isLaneAnchored, spawnAttack } from './attacks'
+import { hasRowCover, spawnAttack } from './attacks'
 import { buildingTick } from './buildings'
 import { payUpkeep } from './campaign'
 import { fallCity } from './campaignFlow'
@@ -38,7 +38,7 @@ import {
   tileById,
   unitsOnAttack,
 } from './queries'
-import { advanceRaid } from './raid'
+import { advanceRaidStep, STEPS_PER_TICK } from './raid'
 import { cityTick, rollAttackCharge } from './ticks'
 import type { Attack, Tile } from './types'
 
@@ -56,7 +56,10 @@ export function holdTicks(g: Game): () => void {
 }
 
 export function pause({ state }: Game) {
-  if (state.phase === 'battle') state.paused = true
+  if (state.phase !== 'battle') return
+  state.paused = true
+  const lastNotice = state.notices.at(-1)
+  if (lastNotice) lastNotice.keepPaused = true
 }
 
 /** Starts every incoming fight with its current defenders and lets time run again. */
@@ -75,17 +78,25 @@ export function setSpeed({ state }: Game, speed: number) {
   state.speed = speed
 }
 
-/** One tick of the battle: fights deal their slice, idle units recover, attacks spawn, days end. */
+/** Manually advance to the next city boundary, unless play is interrupted first. */
 export function tick(g: Game) {
+  do {
+    step(g)
+  } while (g.state.substep !== 0 && canTick(g))
+}
+
+/** Every step resolves combat; only a full interval advances the city. */
+export function step(g: Game) {
   const { state } = g
   if (!canTick(g)) return
-  state.tick++
-  const engaged = new Set(Object.values(state.assignments).flat())
-  fightTick(g)
-  if (state.phase !== 'battle') return
+  state.substep = (state.substep + 1) % STEPS_PER_TICK
+  if (state.substep === 0) state.tick++
+  fightStep(g)
+  if (state.phase !== 'battle' || state.substep !== 0) return
   rallyTick(g)
   regenTick(g)
-  buildingTick(g, engaged)
+  buildingTick(g, new Set(state.engaged))
+  state.engaged = []
   if (state.tick >= DAY_TICKS) endDay(g)
   else spawnTick(g)
 }
@@ -116,14 +127,19 @@ function startFights(g: Game) {
 }
 
 /** Advance every active front, independently of what the player is looking at. */
-function fightTick(g: Game) {
+function fightStep(g: Game) {
   const { state } = g
   const fighting = state.attacks.filter((a) => a.status === 'fighting')
   for (const attack of fighting) {
     const tile = tileById(g, attack.tileId)
     if (!tile) continue
     if (!attack.raid) prepareRaid(g, attack)
-    advanceRaid(attack, tile, unitsOnAttack(g, attack.id), combatContext(g, tile, attack))
+    const units = unitsOnAttack(g, attack.id)
+    // A defender freed before the boundary still spent part of this interval fighting.
+    for (const unit of units) {
+      if (!state.engaged.includes(unit.id)) state.engaged.push(unit.id)
+    }
+    advanceRaidStep(attack, tile, units, combatContext(g, tile, attack))
   }
   removeFallenUnits(g)
   for (const attack of fighting) {
@@ -240,13 +256,17 @@ function checkCityFall(g: Game) {
 
 // Upkeep of the day
 
-/** A `finalRally` tile that lost its lane cover restores every unit's endurance, once per city. */
+/** A `finalRally` tile that lost its cover restores every unit's endurance, once per city. */
 function rallyTick(g: Game) {
   const { state } = g
   const standing = state.tiles.filter((t) => t.health > 0)
   for (const tile of standing) {
     if (tile.rallied || !hasPassive(tile, 'finalRally')) continue
-    if (isLaneAnchored(tile, standing, state.attackDirection, state.gridSize)) continue
+    if (
+      hasRowCover(tile, standing, state.attackDirection, state.gridSize) &&
+      !attackOnTile(g, tile.id)
+    )
+      continue
     tile.rallied = true
     for (const unit of state.units) unit.endurance = maxEndurance(unit, state.fallenUnits)
     logLine(g, `${tile.def.name} stands exposed, the garrison rallies to full endurance.`)
@@ -299,6 +319,7 @@ function spawnTick(g: Game) {
     if (isNew) {
       state.attacks.push(attack)
       state.assignments[attack.id] = []
+      if (tile && hasPassive(tile, 'finalRally')) rallyTick(g)
       const enemy = attack.enemy?.name ?? RAIDERS_NAME
       const half = attack.deep ? ', half strength' : ''
       logLine(g, `The enemy attacks ${name} (${enemy}, ATK ${attack.strength}${half}).`)

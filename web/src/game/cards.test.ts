@@ -19,6 +19,8 @@ const makeState = (): GameState => {
     phase: 'draft',
     day: 1,
     tick: 0,
+    substep: 0,
+    engaged: [],
     paused: false,
     speed: 1,
     gridSize: 4,

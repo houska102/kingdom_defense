@@ -6,6 +6,7 @@ import EventModal from '@/components/modals/EventModal.vue'
 import NoticeModal from '@/components/modals/NoticeModal.vue'
 import { useGameClock } from '@/composables/useGameClock'
 import { useMobile } from '@/composables/useMobile'
+import { ticksHeld } from '@/game/store'
 
 useGameClock()
 const mobile = useMobile()
@@ -14,7 +15,9 @@ const mobile = useMobile()
 <template>
   <MobileGame v-if="mobile" />
   <DesktopGame v-else />
-  <DraftModal />
-  <EventModal />
-  <NoticeModal />
+  <template v-if="!ticksHeld()">
+    <DraftModal />
+    <EventModal />
+    <NoticeModal />
+  </template>
 </template>

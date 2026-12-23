@@ -133,7 +133,8 @@ const inspectedTile = computed(() =>
 
 .frame {
   /* Later cities can have many more cards. Only the board sets the row height. */
-  contain: size;
+  contain: size layout;
+  min-height: 0;
   overflow: auto;
   padding: ui(10);
   border: 1px solid $color-border;

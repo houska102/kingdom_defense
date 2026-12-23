@@ -7,7 +7,7 @@ export type TilePassive =
   | { kind: 'recruitPerTile'; perTileDefId: string; unitDefId: string; count?: number }
   /** Raises the chance that a triggered event is good by `amount` (0.1 = +10%). */
   | { kind: 'goodEventBonus'; amount: number }
-  /** Can't be attacked while another standing tile shares its lane. */
+  /** Protected by standing buildings in the same row across the front. */
   | { kind: 'laneAnchor' }
   /** Grants `amount` gold at the end of each day. */
   | { kind: 'goldIncome'; amount: number }
@@ -164,11 +164,33 @@ export interface Battlefield {
   road: number[]
 }
 
+/** One live combatant. Positions are in map cells, slot is the reserved third-cell destination.
+ * HP, endurance and breach power use integer shares (see POINT in soldiers.ts). */
+export interface Soldier {
+  id: string
+  cell: number
+  slot: number
+  x: number
+  y: number
+  hp: number
+  endurance: number
+  power: number
+  cooldown: number
+  target?: string
+  ammo?: number
+  retreating?: boolean
+  route?: readonly number[]
+  rerouted?: boolean
+  ladderTop?: number
+}
+
 export interface Defender {
   cell: number
   /** Original deployment post, retained during pursuit and fallback. */
   home?: number
   soldiers: number
+  members?: Soldier[]
+  size?: number
   ammo?: number
   retreating: boolean
   /** A half point of rampart protection carried to the next blow. */
@@ -178,9 +200,15 @@ export interface Defender {
 export interface Raider {
   id: number
   cell: number
+  /** Remaining street cells, or the destination ladder top on a wall. */
+  route?: readonly number[]
+  ladderTop?: number
+  rerouted?: boolean
   /** Waiting just off the map at the entrance in `cell`. */
   queued?: boolean
   soldiers: number
+  members?: Soldier[]
+  size?: number
   hp: number
   power: number
 }
@@ -190,6 +218,9 @@ export interface Ladder {
   cell: number
   carrier?: number
   climber?: number
+  bearer?: string
+  climbing?: string
+  droppedSlot?: number
   raised: boolean
 }
 
@@ -200,10 +231,20 @@ export interface Raid {
   /** Total attack committed, including raiders already killed or gone. */
   committed: number
   blocked: number
+  breachShares?: number
   defenders: Record<string, Defender>
   enemies: Raider[]
   ladders: Ladder[]
-  shots: { from: number; to: number; soldiers: number }[]
+  shots: {
+    from: number
+    to: number
+    soldiers: number
+    step?: number
+    x?: number
+    y?: number
+    endX?: number
+    endY?: number
+  }[]
 }
 
 export interface Tile {
@@ -359,6 +400,7 @@ export interface BattleEvent {
 export interface Notice {
   title: string
   text: string
+  keepPaused?: boolean
 }
 
 export type Phase = 'setup' | 'battle' | 'draft' | 'cityFallen' | 'campaignOver'
@@ -388,6 +430,9 @@ export interface GameState extends CampaignProgress {
   day: number
   /** Ticks already played in the current day. */
   tick: number
+  /** Progress and hospital exclusions within the current city tick. */
+  substep: number
+  engaged: string[]
   /** Paused by the player or by a new attack. Modals and the draft stop ticks on their own. */
   paused: boolean
   /** Tick speed multiplier. */

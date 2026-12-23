@@ -242,11 +242,12 @@ export function resolveFight(g: Game, attack: Attack, event?: GameEvent): Combat
     reduction: rules.reduction,
     effective: rules.power,
     blockedByTile: raid.blocked - (attack.raid?.blocked ?? 0),
-    absorbedByGarrison: stopped,
+    // Casualties can now stop part of a squad. Keep fractional shares out of UI text.
+    absorbedByGarrison: Math.round(stopped * 100) / 100,
     tileDamage: target.health - tile.health,
     unitDamage: units.map((u, i) => ({
       unitId: u.id,
-      absorbed: hits.get(u.id) ?? 0,
+      absorbed: Math.round((hits.get(u.id) ?? 0) * 100) / 100,
       enduranceLoss: original[i].endurance - u.endurance,
       healthLoss: original[i].health - u.health,
     })),

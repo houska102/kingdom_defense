@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { DIRECTIONS } from '@/game/attacks'
+import { ALL_TILE_DEFS } from '@/game/data'
+import { createTile } from '@/game/entities'
 import type { Direction } from '@/game/types'
-import type { SceneTile } from './cityScene'
-import { tileFootprint } from './footprint'
+import { buildScene, type SceneTile } from './cityScene'
+import { tileFootprint, wallSection } from './footprint'
 import {
   CHARGE_TICKS,
   DOT_RADIUS,
@@ -34,8 +36,32 @@ const tile = (cell: number, defId: string, links: Direction[] = []): SceneTile =
   cell,
   defId,
   ruined: false,
-  links,
+  links: links.map((side) => wallSection(side, defId)),
   gates: [],
+})
+
+describe('joined wall footprints', () => {
+  it.each([
+    ['lastBastion', 'wall', 6, 'arm'],
+    ['wall', 'lastBastion', 9, 'arm'],
+    ['stockade', 'bastion', 6, 'timber'],
+  ] as const)('aligns both halves between %s and %s', (from, to, next, texture) => {
+    const ids = { nextId: 1 }
+    const tiles = [
+      createTile(ids, ALL_TILE_DEFS[from], 5),
+      createTile(ids, ALL_TILE_DEFS[to], next),
+    ]
+    const [a, b] = buildScene(tiles, 4, 'north').tiles
+    expect(a.links[0].texture).toBe(texture)
+    expect(b.links[0].texture).toBe(texture)
+    const [, left] = tileFootprint(a, 4)
+    const [, right] = tileFootprint(b, 4)
+    if (next === 6) {
+      expect([left.x2, left.y1, left.y2]).toEqual([right.x1, right.y1, right.y2])
+    } else {
+      expect([left.y2, left.x1, left.x2]).toEqual([right.y1, right.x1, right.x2])
+    }
+  })
 })
 
 describe('fogLayout', () => {

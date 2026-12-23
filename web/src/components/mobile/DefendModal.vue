@@ -28,13 +28,18 @@ import {
   unitsAvailableFor,
   unitsOnAttack,
 } from '@/game/store'
-import type { Attack } from '@/game/types'
+import type { Attack, Tile } from '@/game/types'
 
 const props = defineProps<{ attack: Attack }>()
 const emit = defineEmits<{ close: []; select: [attackId: string] }>()
 
-const tile = computed(() => tileById(props.attack.tileId))
-const forecast = computed(() => remainingPreview(props.attack))
+// An escaping caravan leaves the grid on the same tick that its raid ends.
+const tile = computed<Tile | undefined>(
+  (previous) =>
+    tileById(props.attack.tileId) ?? (previous?.id === props.attack.tileId ? previous : undefined),
+)
+const ended = computed(() => !state.attacks.some((a) => a.id === props.attack.id))
+const forecast = computed(() => (ended.value ? undefined : remainingPreview(props.attack)))
 const bonus = computed(() => enemyBonus(props.attack))
 const fighting = computed(() => props.attack.status === 'fighting')
 const assigned = computed(() => unitsOnAttack(props.attack.id))
@@ -82,12 +87,17 @@ function recall() {
   <AppModal
     v-if="tile"
     class="raid-dialog"
+    :class="{ ended }"
     :title="`Defend ${tile.def.name}`"
     wide
     centered
     @close="emit('close')"
   >
-    <AttackInspector :attack="attack" in-modal @select="emit('select', $event)" />
+    <AttackInspector v-if="!ended" :attack="attack" in-modal @select="emit('select', $event)" />
+    <p v-else class="summary">
+      {{ tile.def.name }} · {{ tile.health }} / {{ tile.def.health }} HP ·
+      {{ attack.tileDamageDealt }} damage taken
+    </p>
     <p v-if="attack.event" class="event" :class="attack.event.good ? 'good' : 'bad'">
       {{ attack.event.title }} · {{ describeEffect(attack.event) }}
     </p>
@@ -96,7 +106,7 @@ function recall() {
       <section class="field">
         <div class="frame">
           <BattleMap
-            v-if="tile.field && !currentEvent() && !currentNotice()"
+            v-if="tile.field && (ended || (!currentEvent() && !currentNotice()))"
             :key="attack.id"
             :tile="tile"
             :attack="attack"
@@ -105,6 +115,10 @@ function recall() {
             @place="place"
             @select="selectUnit"
           />
+          <div v-if="ended" class="result" :class="tile.health ? 'good' : 'bad'" role="status">
+            {{ tile.health ? 'Victory' : 'Defeat' }} · {{ tile.def.name }}
+            {{ !tile.health ? 'destroyed' : tileById(tile.id) ? 'held' : 'escaped' }}
+          </div>
         </div>
         <p v-if="tile.field?.wall">
           Guard the marked ladder tops. Squads take <strong>50% less damage</strong> on the parapet
@@ -126,14 +140,17 @@ function recall() {
           </template>
         </p>
         <p v-else>
-          Block the approach with melee squads. Keep archers behind them. Each enemy squad that
-          reaches the building strikes once.
+          Block the approach with melee squads. Keep archers behind them. Each raider that reaches
+          the building strikes once.
         </p>
       </section>
 
-      <section class="garrison">
+      <section class="garrison" :inert="ended">
         <div class="orders" aria-live="polite">
-          <template v-if="selected">
+          <template v-if="ended">
+            <h3>Battle over</h3>
+          </template>
+          <template v-else-if="selected">
             <p>
               <strong>{{ selected.def.name }}</strong> · Choose a highlighted cell
               <template v-if="assignment && assignment.id !== attack.id">
@@ -154,6 +171,7 @@ function recall() {
           </template>
         </div>
         <p v-if="!roster.length">Your whole garrison has fallen.</p>
+        <p v-else-if="ended">Surviving squads have returned to the garrison.</p>
         <p v-else-if="fighting">
           Engaged squads are locked. Select a reinforcement to pause and deploy at half strength.
         </p>
@@ -196,17 +214,22 @@ function recall() {
           {{ forecast.absorbedByGarrison }} · {{ forecast.tileDamage }} building damage
         </p>
         <TileInfo :tile="tile">
-          <TileExtras :tile="tile" />
+          <TileExtras v-if="!ended" :tile="tile" />
         </TileInfo>
       </div>
     </div>
 
     <template #footer>
-      <span class="clock" :class="{ good: !state.paused }">
-        {{ state.paused ? 'Paused' : `Live · ${state.speed}×` }}
+      <span class="clock">
+        {{ state.gold }} gold
+        <span v-if="!ended" :class="{ good: !state.paused }">
+          · {{ state.paused ? 'Paused' : `Live · ${state.speed}×` }}
+        </span>
       </span>
       <button class="btn secondary" @click="emit('close')">City</button>
-      <button class="btn" @click="togglePause">{{ state.paused ? 'Resume' : 'Pause' }}</button>
+      <button v-if="!ended" class="btn" @click="togglePause">
+        {{ state.paused ? 'Resume' : 'Pause' }}
+      </button>
     </template>
   </AppModal>
 </template>
@@ -218,6 +241,10 @@ function recall() {
   padding: $spacing;
   font-size: 13px;
   line-height: 1.4;
+
+  &.ended {
+    z-index: 11;
+  }
 
   :deep(.modal) {
     max-height: calc(100dvh - 2 * #{$spacing});
@@ -268,6 +295,7 @@ strong {
 
 .clock {
   margin-right: auto;
+  color: $color-accent;
   font-variant-numeric: tabular-nums;
 }
 
@@ -296,6 +324,26 @@ strong {
   background: $color-bg;
   outline: 1px solid #957345;
   box-shadow: 0 4px 12px #0007;
+}
+
+.result {
+  position: absolute;
+  inset: 40% 0 auto;
+  padding: $spacing * 1.5 $spacing;
+  border-block: 1px solid currentColor;
+  background: rgba($color-bg, 0.92);
+  font: 400 clamp(18px, 3vw, 26px) / 1.25 $font-display;
+  text-align: center;
+  animation: reveal 160ms ease-out 250ms both;
+}
+
+@keyframes reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .garrison,

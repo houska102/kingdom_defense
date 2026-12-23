@@ -1,7 +1,7 @@
 import type { Direction, EnemyFaction } from '@/game/types'
 import type { Textures } from './art'
 import type { Battlefield, SceneTile } from './cityScene'
-import { tileFootprint, WALL_SIZES } from './footprint'
+import { tileFootprint } from './footprint'
 import { cellCentre, fogLayout } from './horde'
 import { FRAME_CELLS, type Rect } from './terrain'
 
@@ -110,15 +110,14 @@ function drawFog(ctx: Context, art: Textures, scene: Battlefield) {
 
 function wallLinks(ctx: Context, art: Textures, tile: SceneTile, grid: number) {
   const { x, y } = cellCentre(tile.cell, grid)
-  const width = (WALL_SIZES[tile.defId] ?? WALL_SIZES.wall).thickness
-  const texture = tile.defId === 'stockade' ? art.timber : art.arm
-  for (const side of tile.links) {
+  for (const { side, thickness: width, texture } of tile.links) {
     ctx.save()
     ctx.translate(x, y)
     const vertical = side === 'north' || side === 'south'
     if (vertical) ctx.rotate(Math.PI / 2)
     const left = side === 'west' || side === 'north' ? -0.504 : 0
-    for (let i = 0; i < 2; i++) ctx.drawImage(texture, left + i * 0.252, -width / 2, 0.256, width)
+    for (let i = 0; i < 2; i++)
+      ctx.drawImage(art[texture], left + i * 0.252, -width / 2, 0.256, width)
     ctx.restore()
   }
 }

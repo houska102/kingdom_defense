@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ATTACK_CHARGE_THRESHOLD, DAY_TICKS, ENEMY_DEFS, RAIDERS_NAME, UNIT_DEFS } from './data'
 import { tileDefense } from './entities'
+import { guards, POINT, raiders } from './soldiers'
 import * as store from './store'
 import { cityTick } from './ticks'
 import type { Attack, BattleEvent } from './types'
@@ -284,15 +285,26 @@ describe('enemy passives at the end of a fight', () => {
     finish(attack)
   }
 
-  it('ghouls cost defenders double endurance and health', () => {
+  it.each([0, 2])('ghouls cost double before wall protection (endurance %i)', (endurance) => {
     const wall = tileAtCell(1)
     const knights = unitOf('knights')
+    knights.endurance = endurance
     const attack = makeAttack(wall.id, 4, 'ghouls')
     store.assignUnit(knights.id, attack.id)
-    fightOut(attack)
-    // Four ghoul strikes cost 2 each, halved on the parapet.
-    expect(knights.health).toBe(knights.def.health - (4 - knights.def.endurance))
-    expect(knights.endurance).toBe(0)
+    store.resume()
+    while (store.currentEvent()) store.acknowledgeEvent()
+    delete attack.event
+    const raid = attack.raid!
+    const post = raid.defenders[knights.id]
+    const group = raid.enemies[0]
+    group.cell = post.cell - 1
+    group.members = [raiders(group)[2]]
+    const guard = guards(post, knights)[0]
+    const stat = endurance ? 'endurance' : 'hp'
+    const before = guard[stat]
+    store.step()
+    // One ghoul's share of a double strike, halved on the parapet.
+    expect(before - guard[stat]).toBe(POINT / group.size!)
   })
 
   it.each([
@@ -304,7 +316,13 @@ describe('enemy passives at the end of a fight', () => {
     knights.endurance = 0
     const attack = makeAttack(tileAtCell(1).id, 3, enemyId)
     store.assignUnit(knights.id, attack.id)
-    fightOut(attack)
+    // Isolate post-fight regen from the city's five-tick recovery.
+    store.resume()
+    while (store.currentEvent()) store.acknowledgeEvent()
+    delete attack.event
+    attack.shelled = attack.strength
+    store.step()
+    expect(store.isUnitLocked(knights.id)).toBe(false)
     expect(knights.endurance).toBe(regained)
   })
 
@@ -386,6 +404,10 @@ describe('tick-timed buildings', () => {
     while (store.currentEvent()) store.acknowledgeEvent()
     delete attack.event
 
+    playUntil(4)
+    expect(store.isUnitLocked(knights.id)).toBe(true)
+    // End on the fifth tick regardless of how long individual climbers take.
+    attack.shelled = attack.strength
     playUntil(5)
     expect(state.attacks).toHaveLength(0)
     expect(knights.health).toBe(1)
@@ -515,7 +537,7 @@ describe('shop upgrades in battle', () => {
     startBattle(
       upgraded(['finalRally'], () => {
         store.placeTile(12, 'keep')
-        for (const cell of [0, 1, 2]) store.placeTile(cell, 'wall')
+        for (const cell of [0, 1, 8]) store.placeTile(cell, 'wall')
         state.palette.lastBastion = 1
         store.placeTile(9, 'lastBastion')
       }),
@@ -526,7 +548,7 @@ describe('shop upgrades in battle', () => {
     expect(bastion.rallied).toBeUndefined()
 
     for (const unit of state.units) unit.endurance = 0
-    tileAtCell(1).health = 0
+    tileAtCell(8).health = 0
     store.tick()
     expect(bastion.rallied).toBe(true)
     expect(store.currentNotice()?.title).toBe('Final Rally')
