@@ -93,8 +93,10 @@ Tile battlefields:
     - On street maps, raiders split between the marked entrances. +N shows how many squads are waiting outside each entrance.
       Queued squads cannot fight or be shot. Squads enter as space opens. Each soldier reserves a separate space.
       Raiders prefer an open route around a defended street. If every route is held, they fight their way through.
-      Each soldier can reroute once per battle. Switching because a ladder was raised does not count.
-    - Soldiers move about two cells per city tick along reachable routes toward the building. They fight nearby defenders.
+      Each raider can reroute once per battle. Switching because a ladder was raised does not count.
+    - Raiders and defenders can sidestep allies and cross into neighboring walkable cells to reach an open spot on the battle line.
+      Raiders rejoin their route after flanking without spending their reroute. A fully blocked choke still makes soldiers wait.
+    - Raiders move about two cells per city tick along reachable routes toward the building. They fight nearby defenders.
       Each raider reaching the building contributes its share of breach damage once and leaves. Whole points spend building defense once across the raid.
       Example: five one-point breaches against defense 3 deal 2 building damage, not zero.
     - Melee defenders move to intercept raiders along their routes, prioritizing those closest to breaching.
@@ -105,6 +107,8 @@ Tile battlefields:
       Retreat follows walkable streets and can swap a tired guard with a fresh reserve in a narrow alley.
       Retreat does not restore endurance. An exhausted defender fighting alone stays in combat.
     - Each ranged soldier can shoot once per city tick at a visible enemy in range. A shot costs one of that soldier's arrows.
+      On the visible map, each arrow launches after a random delay of 0–150 ms at 1x. The delay scales with game speed
+      and freezes on pause. It only affects the animation, not damage, ammo or cooldowns.
       On street maps they cannot shoot through buildings, the objective or closed diagonal corners. No clear target means no ammo spent.
       Each arrow deals its share of strength plus the ranged bonus. Empty quivers mean melee with no shot bonus.
       Ammunition refills on the next deployment, not on a day change, pause or reload.
@@ -112,8 +116,11 @@ Tile battlefields:
     - Saves include tick progress, terrain, queues, guard posts, soldier positions, targets, cooldowns, damage, ammo, fallback and ladders.
       Older saves keep damage already taken and only the remaining raid.
 - Wall, Stockade, Bastion and Last Bastion:
-    - Six open rows facing the attackers, a continuous walkable parapet across row 7 and two reserve rows.
-      No roads, gates, gaps or paths around the ends. Deploy on or behind the wall only.
+    - Six open rows face the attackers. Rows 7–9 form one continuous, walkable wall top paved like the towers.
+      The parapet runs along the front of row 7, with two reserve rows behind it. Deploy only on these three rows.
+      No roads, gates, gaps or paths around the ends.
+    - Each map’s seed places cracks and debris across the paving and 1–3 braziers in rows 7–8 only.
+      These details stay the same between raids and never block movement or deployment.
     - Defenders on the parapet and in both rows behind the ramparts take 50% less damage. Half hits carry over between all three rows.
       Archers can shoot over the wall during the approach. Melee defenders guard their ladder top while its carrier approaches.
     - One ladder below 5 attack power, two from 5 onward. Carriers and intended positions are marked during deployment.

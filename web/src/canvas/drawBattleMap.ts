@@ -157,25 +157,136 @@ function roads(ctx: Context, art: Textures, cells: number[]) {
   }
 }
 
-function rampart(ctx: Context, art: Textures, id: string) {
-  const texture = id === 'stockade' ? art.timber : art.arm
-  const shadow = ctx.createLinearGradient(0, PARAPET - 0.6, 0, PARAPET + 1.6)
-  shadow.addColorStop(0, '#03081200')
-  shadow.addColorStop(0.4, '#030812da')
-  shadow.addColorStop(0.8, '#030812dc')
-  shadow.addColorStop(1, '#03081200')
+function crack(ctx: Context, rng: Rng) {
+  ctx.rotate(rng.next() * Math.PI)
+  const length = 0.7 + rng.next() * 0.9
+  ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(-length / 2, 0)
+  for (let i = 1; i <= 8; i++) {
+    const x = (i / 8 - 0.5) * length
+    const y = (rng.next() - 0.5) * 0.21
+    ctx.lineTo(x, y)
+    if (i === 3 || i === 5) {
+      const side = i === 3 ? 1 : -1
+      ctx.lineTo(x + 0.06, y + side * 0.14)
+      ctx.lineTo(x + rng.next() * 0.22, y + side * 0.29)
+      ctx.moveTo(x, y)
+    }
+  }
+  ctx.strokeStyle = '#f8dcb34d'
+  ctx.lineWidth = 0.065
+  ctx.stroke()
+  ctx.strokeStyle = '#170f0ccc'
+  ctx.lineWidth = 0.036
+  ctx.stroke()
+}
+
+function debris(ctx: Context, rng: Rng) {
+  const count = rng.int(4, 9)
+  for (let i = 0; i < count; i++) {
+    ctx.save()
+    ctx.translate((rng.next() - 0.5) * 0.66, (rng.next() - 0.5) * 0.45)
+    ctx.rotate(rng.next() * Math.PI)
+    const size = 0.035 + rng.next() * 0.065
+    ctx.scale(size, size)
+    ctx.beginPath()
+    ctx.moveTo(-1, 0)
+    ctx.lineTo(-0.4, -0.8)
+    ctx.lineTo(0.9, -0.5)
+    ctx.lineTo(0.7, 0.6)
+    ctx.lineTo(-0.6, 0.8)
+    ctx.closePath()
+    ctx.strokeStyle = '#160f0bb3'
+    ctx.lineWidth = 0.6
+    ctx.stroke()
+    ctx.fillStyle = rng.pick(['#706253', '#a5967f', '#554c43', '#b7ab96'])
+    ctx.fill()
+    ctx.fillStyle = '#fff0c977'
+    ctx.fillRect(-0.42, -0.55, 0.95, 0.23)
+    ctx.restore()
+  }
+}
+
+function brazier(ctx: Context, rng: Rng, x: number, y: number) {
+  ctx.save()
+  ctx.translate(x, y)
+  glow(ctx, 0, 0.12, 0.36, '#100b08', 1)
+  glow(ctx, 0, -0.04, 0.85, '#ff7716', 0.85)
+  // Iron foot, bowl and glowing coals, viewed from above.
+  ctx.fillStyle = '#251b18'
+  ctx.fillRect(-0.11, 0.05, 0.22, 0.12)
+  ctx.beginPath()
+  ctx.ellipse(0, 0, 0.17, 0.13, 0, 0, Math.PI * 2)
+  ctx.fillStyle = '#d84308'
+  ctx.fill()
+  ctx.strokeStyle = '#342622'
+  ctx.lineWidth = 0.05
+  ctx.stroke()
+  for (const dx of [-0.08, 0.08, 0]) {
+    const height = (dx ? 0.12 : 0.22) + rng.next() * 0.09
+    ctx.beginPath()
+    ctx.moveTo(dx - 0.07, 0)
+    ctx.quadraticCurveTo(dx - 0.08, -height / 2, dx + 0.04, -height)
+    ctx.quadraticCurveTo(dx + 0.02, -height / 2, dx + 0.07, 0)
+    ctx.fillStyle = dx ? '#ff9916' : '#ffe975'
+    ctx.fill()
+  }
+  glow(ctx, 0, -0.04, 0.17, '#fff9b9', 1)
+  ctx.restore()
+}
+
+function rampart(ctx: Context, art: Textures, id: string, seed: number) {
+  // Mirror only the tower's inner paving so the stones meet across the whole deck.
+  const tower = art[id] ?? art.wall
+  const [sx, sy, size] = id === 'bastion' || id === 'lastBastion' ? [39, 30, 34] : [42, 32, 56]
+  for (let y = PARAPET; y < ROWS; y++) {
+    for (let x = 0; x < COLS; x++) {
+      ctx.save()
+      ctx.translate(x + 0.5, y + 0.5)
+      ctx.scale(x % 2 ? -1 : 1, y % 2 ? -1 : 1)
+      ctx.drawImage(tower, sx, sy, size, size, -0.51, -0.51, 1.02, 1.02)
+      ctx.restore()
+    }
+  }
+
+  const shadow = ctx.createLinearGradient(0, PARAPET, 0, ROWS)
+  shadow.addColorStop(0, '#030812cc')
+  shadow.addColorStop(0.2, '#03081233')
+  shadow.addColorStop(1, '#03081266')
   ctx.fillStyle = shadow
-  ctx.fillRect(0, PARAPET - 0.6, COLS, 2.2)
+  ctx.fillRect(0, PARAPET, COLS, ROWS - PARAPET)
+
+  // Sample distinct patches of wear from this battlefield's permanent seed.
+  const rng = createRng(seed)
+  const cells = rng.shuffle(
+    Array.from({ length: COLS * (ROWS - PARAPET) }, (_, i) => PARAPET * COLS + i),
+  )
+  const cracks = rng.int(5, 8)
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(0, PARAPET, COLS, ROWS - PARAPET)
+  ctx.clip()
+  for (const [i, cell] of cells.slice(0, cracks + rng.int(7, 11)).entries()) {
+    ctx.save()
+    ctx.translate(col(cell) + 0.2 + rng.next() * 0.6, row(cell) + 0.2 + rng.next() * 0.6)
+    if (i < cracks) crack(ctx, rng)
+    else debris(ctx, rng)
+    ctx.restore()
+  }
+  ctx.restore()
+
+  // Keep a single crenellated edge facing the attackers.
+  const rim = id === 'stockade' ? art.timber : art.arm
   for (let x = 0; x < COLS; x += 2) {
-    ctx.drawImage(texture, x - 0.03, PARAPET - 0.06, 2.06, 1.25)
+    ctx.drawImage(rim, 0, 0, 200, 42, x - 0.01, PARAPET - 0.16, 2.02, 0.42)
   }
-  // Projecting towers at both edges, leaving the whole battlement walkable.
-  for (const x of [0, COLS]) {
-    ctx.drawImage(art[id] ?? art.wall, x - 0.82, PARAPET - 0.27, 1.64, 1.64)
-  }
-  for (let x = 1; x < COLS; x += 2) {
-    glow(ctx, x, PARAPET + 1.02, 0.65, '#ff7816', 0.55)
-    glow(ctx, x, PARAPET + 1.02, 0.16, '#fff2aa', 0.95)
+  // Give each fire its own stretch of wall, between columns and clear of ladders.
+  const count = rng.int(1, 3)
+  const span = COLS / count
+  for (let i = 0; i < count; i++) {
+    const x = i * span + rng.int(1, span - 1)
+    brazier(ctx, rng, x, PARAPET + (rng.next() < 0.7 ? 0.3 : 1.3))
   }
 }
 
@@ -233,7 +344,7 @@ export function drawBattleMap(
     ctx.restore()
   }
   if (wall) {
-    rampart(ctx, art, tile.def.id)
+    rampart(ctx, art, tile.def.id, seed)
   } else {
     const x = col(objective) + 0.5
     const y = row(objective) + 0.5
