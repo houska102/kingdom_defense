@@ -60,6 +60,7 @@ export function battlePainter(canvas: HTMLCanvasElement, textures: Textures) {
       ctx.restore()
     }
     for (const { x, y, dx, dy, age } of motion.flights) {
+      if (age < 0) continue
       const t = age / FLIGHT_STEPS
       ctx.save()
       ctx.translate(x + t * dx, y + t * dy)

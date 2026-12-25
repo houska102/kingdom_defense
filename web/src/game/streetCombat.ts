@@ -51,13 +51,14 @@ function pathFrom(
 
 // Where two columns meet, follow the existing column to the objective.
 // Otherwise two committed routes could face each other in a one-cell alley.
-type Walker = Pick<Soldier, 'cell' | 'route' | 'rerouted' | 'hp'>
+type Walker = Pick<Soldier, 'cell' | 'route' | 'routeCell' | 'rerouted' | 'hp'>
 
 function trafficAhead(enemies: Walker[], except: Walker) {
   const traffic = new Map<number, number>()
   for (const e of enemies) {
     if (e === except || !e.route || e.hp <= 0) continue
-    let cell = e.cell
+    // A flank is not a new street connection for the column behind it.
+    let cell = e.routeCell ?? e.cell
     for (const next of e.route) {
       traffic.set(cell, next)
       cell = next
@@ -67,7 +68,7 @@ function trafficAhead(enemies: Walker[], except: Walker) {
 }
 
 /** Plan before guards move so they can intercept the actual approach. A soldier
- * can detour once around a new blocker. Friendly traffic only makes it wait. */
+ * can reroute once around a new blocker. Local flanking doesn't spend that reroute. */
 export function planRoutes(
   field: Battlefield,
   defenders: Pick<Soldier, 'cell' | 'retreating'>[],
@@ -77,7 +78,7 @@ export function planRoutes(
   const held = new Set(defenders.filter((d) => !d.retreating).map((d) => d.cell))
   const open = held.size ? openRoutes(field, held) : ordinary
   for (const enemy of enemies) {
-    if (enemy.hp <= 0) continue
+    if (enemy.hp <= 0 || enemy.routeCell !== undefined) continue
     if (!enemy.route) {
       enemy.route = pathFrom(
         field,

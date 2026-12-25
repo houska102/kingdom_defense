@@ -20,7 +20,7 @@ import { createRng } from './rng'
 import { parseSave, SAVE_VERSION } from './save'
 import { saveState } from './serialize'
 import { placeTile, startCity } from './setup'
-import { guards, POINT, raiders, slotAt, walk } from './soldiers'
+import { guards, march, POINT, raiders, slotAt, touches, walk } from './soldiers'
 import { intercept, planRoutes } from './streetCombat'
 import type { Attack } from './types'
 
@@ -221,6 +221,162 @@ function junction(power = 2) {
 }
 
 describe('street combat', () => {
+  it.each(['guard', 'raider'])(
+    'lets a rear %s cross a tile border to join a full battle line',
+    (side) => {
+      const { field, game, state, attack, raid, update } = junction(1)
+      // The only flank is the street immediately east of the two fighting cells.
+      field.blocked = field.blocked.filter((c) => c !== 65 && c !== 77)
+      const unit = state.units.find((u) => u.def.id === 'militia')!
+      assignUnit(game, unit.id, attack.id, 76)
+      const post = raid.defenders[unit.id]
+      const group = raid.enemies[0]
+      group.cell = 64
+      group.soldiers = post.soldiers = 8
+      const attackers = raiders(group)
+      const defenders = guards(post, unit)
+      const guard = side === 'guard'
+      const mover = guard ? defenders[7] : attackers[1]
+      // Both ranks are already in reach. Keep them alive throughout the flank.
+      const front = (guard ? defenders : attackers).slice(3, 6)
+      const opposite = guard ? attackers.slice(5, 8) : defenders.slice(0, 3)
+      if (guard) {
+        // Complete the last row of the 3x3 formation.
+        opposite[0].slot = slotAt(64, 8)
+        opposite[0].y = row(64) + 5 / 6
+      }
+      group.members = guard ? opposite : [...front, mover]
+      post.members = guard ? [...front, mover] : opposite
+      for (const soldier of [...front, ...opposite]) soldier.cooldown = 100
+      for (const soldier of group.members) {
+        soldier.route = [76, 88, 100]
+        soldier.rerouted = true
+      }
+      const visited = new Set<number>()
+      for (let i = 0; i < 30 && !mover.cooldown; i++) {
+        update()
+        visited.add(mover.cell)
+        const all = [mover, ...front, ...opposite]
+        expect(new Set(all.map((s) => s.slot)).size).toBe(all.length)
+        expect(all.every((s) => s.hp > 0 && !field.blocked.includes(s.cell))).toBe(true)
+      }
+      expect(visited.has(guard ? 77 : 65)).toBe(true)
+      expect(mover.cooldown).toBeGreaterThan(0)
+      expect(opposite.some((s) => s.id === mover.target && touches(mover, s))).toBe(true)
+    },
+  )
+
+  it('rejoins the same street after passing a full rank through the next tile', () => {
+    const { field } = junction()
+    field.blocked = field.blocked.filter((c) => c !== 65 && c !== 77)
+    const squad = raiders({ id: 1, cell: 64, soldiers: 8, power: 1, hp: 3 })
+    const mover = squad[1]
+    mover.route = [76, 88, 100]
+    const occupied = new Map([mover, ...squad.slice(3, 6)].map((s) => [s.slot, s]))
+    const visited = new Set([mover.slot])
+    for (let i = 0; i < 8 && mover.cell !== 76; i++) {
+      march(mover, () => walk(mover, field, occupied, mover.route![0]), 1 / 3)
+      expect(visited.has(mover.slot)).toBe(false)
+      visited.add(mover.slot)
+      if (mover.cell === 65) expect(mover.routeCell).toBe(64)
+    }
+    expect(visited.has(slotAt(65, 3))).toBe(true)
+    expect(mover.cell).toBe(76)
+    expect(mover.routeCell).toBeUndefined()
+    expect(mover.route).toEqual([88, 100])
+    expect(mover.rerouted).toBeUndefined()
+  })
+
+  it.each(['guard', 'raider'])(
+    'lets a %s pass a living ally without reversing or spending a reroute',
+    (side) => {
+      const { field, state } = junction()
+      const guard = side === 'guard'
+      const exit = guard ? 52 : 76
+      const squad = guard
+        ? guards({ cell: 64, soldiers: 8, retreating: false }, state.units[0])
+        : raiders({ id: 1, cell: 64, soldiers: 8, power: 1, hp: 3 })
+      const mover = squad[4]
+      const blocker = squad[guard ? 1 : 7]
+      if (!guard) mover.route = [exit, 88, 100]
+      const occupied = new Map([mover, blocker].map((s) => [s.slot, s]))
+      const visited = new Set([mover.slot])
+      for (let i = 0; i < 3; i++) {
+        march(mover, () => walk(mover, field, occupied, exit), 1 / 3)
+        expect(visited.has(mover.slot)).toBe(false)
+        visited.add(mover.slot)
+        expect(occupied.get(blocker.slot)).toBe(blocker)
+        expect(occupied.size).toBe(2)
+      }
+      expect(mover.cell).toBe(exit)
+      expect(blocker.hp).toBeGreaterThan(0)
+      expect(mover.rerouted).toBeUndefined()
+      if (!guard) expect(mover.route).toEqual([88, 100])
+    },
+  )
+
+  it('reaches a free melee position around a guard already fighting in the center', () => {
+    const { field, state } = junction()
+    const squad = guards({ cell: 64, soldiers: 8, retreating: false }, state.units[0])
+    const [mover, ally] = [squad[7], squad[4]]
+    const foe = raiders({ id: 1, cell: 52, soldiers: 8, power: 1, hp: 3 })[7]
+    const occupied = new Map([mover, ally, foe].map((s) => [s.slot, s]))
+    expect(touches(ally, foe)).toBe(true)
+    expect(touches(mover, foe)).toBe(false)
+    for (let i = 0; i < 3; i++)
+      march(mover, () => walk(mover, field, occupied, foe.cell, { opponent: foe }), 1 / 3)
+    expect(touches(mover, foe)).toBe(true)
+    expect(occupied.get(ally.slot)).toBe(ally)
+    expect(occupied.size).toBe(3)
+  })
+
+  it('backs out of a blocked corner without stepping back into it', () => {
+    const { field } = junction()
+    const squad = raiders({ id: 1, cell: 64, soldiers: 8, power: 1, hp: 3 })
+    const mover = squad[6]
+    const ahead = raiders({ id: 2, cell: 76, soldiers: 4, power: 1, hp: 3 })[0]
+    const occupied = new Map([mover, squad[7], ahead].map((s) => [s.slot, s]))
+    for (const slot of [3, 4, 5, 8]) {
+      march(mover, () => walk(mover, field, occupied, 76), 1 / 3)
+      expect(mover.slot).toBe(slotAt(64, slot))
+    }
+    march(mover, () => walk(mover, field, occupied, 76), 1 / 3)
+    expect(mover.cell).toBe(76)
+  })
+
+  it('waits at a completely sealed street until a side lane opens', () => {
+    const { field } = junction()
+    const squad = raiders({ id: 1, cell: 64, soldiers: 8, power: 1, hp: 3 })
+    const mover = squad[1]
+    const occupied = new Map([mover, ...squad.slice(3, 6)].map((s) => [s.slot, s]))
+    for (let i = 0; i < 6; i++) {
+      walk(mover, field, occupied, 76)
+      expect(mover.slot).toBe(slotAt(64, 1))
+    }
+    occupied.delete(squad[5].slot)
+    walk(mover, field, occupied, 76)
+    expect(mover.slot).toBe(slotAt(64, 2))
+  })
+
+  it('passes a committed ally without turning the column into oncoming traffic', () => {
+    const { field } = junction(1)
+    const members = raiders({ id: 1, cell: field.entry, soldiers: 6, power: 1, hp: 3 })
+    const lead = members[4]
+    const follower = members[1]
+    planRoutes(field, [], [lead, follower])
+    lead.rerouted = true
+    planRoutes(field, [{ cell: 64 }], [lead, follower])
+    expect(lead.route).toContain(64)
+    expect(follower.route).toEqual(lead.route)
+    const occupied = new Map([lead, follower].map((s) => [s.slot, s]))
+    for (let i = 0; i < 4; i++) {
+      march(follower, () => walk(follower, field, occupied, follower.route![0]), 1 / 3)
+    }
+    expect(follower.cell).toBe(16)
+    expect(follower.route).toEqual(lead.route!.slice(1))
+    expect(follower.rerouted).toBeUndefined()
+  })
+
   it.each(['house', 'barracks', 'keep'])(
     'queues at entrances without stacking or walking through %s buildings',
     (id) => {
@@ -302,8 +458,7 @@ describe('street combat', () => {
         [reserve.slot, reserve],
       ]),
       76,
-      1,
-      true,
+      { index: 1, priority: true },
     )
     expect([post.cell, reserve.cell]).toEqual([76, 64])
   })

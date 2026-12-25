@@ -213,11 +213,11 @@ function approachWall(s: Soldier, raid: Raid, field: Battlefield, occupied: Map<
     const slot = ladder.droppedSlot
     const index =
       slot === undefined ? undefined : (Math.floor(slot / (WIDTH * 3)) % 3) * 3 + (slot % 3)
-    walk(s, field, occupied, ladder.cell, index, true)
+    walk(s, field, occupied, ladder.cell, { index, priority: true })
     return
   }
   if (s.slot !== slotAt(base, 7)) {
-    walk(s, field, occupied, base, 7, carrying)
+    walk(s, field, occupied, base, { index: 7, priority: carrying })
     if (carrying) {
       ladder.cell = s.cell
       ladder.droppedSlot = s.slot
@@ -297,7 +297,7 @@ export function advanceRaidStep(attack: Attack, tile: Tile, units: Unit[], ctx: 
           ? Math.min(8, row(ally.cell) + 1) * WIDTH + (ally.cell % WIDTH)
           : field.objective
         if (field.wall || costs[s.cell] >= costs[ally.cell]) {
-          march(s, () => walk(s, field, occupied, behind, undefined, true), 1 / MELEE)
+          march(s, () => walk(s, field, occupied, behind, { priority: true }), 1 / MELEE)
         }
         continue
       }
@@ -329,16 +329,23 @@ export function advanceRaidStep(attack: Attack, tile: Tile, units: Unit[], ctx: 
           })
         }
       } else if (!s.ammo) {
-        const goal = field.wall
+        const ladder = field.wall
           ? nearest(
               raid.ladders.filter((l) => enemies.some((e) => e.ladderTop === l.top)),
               (l) => distance(s.cell, l.top),
-            )?.top
-          : target && intercept(field, s.cell, target)
+            )
+          : undefined
+        const goal = field.wall ? ladder?.top : target && intercept(field, s.cell, target)
+        // Keep the same opponent while circling a line. On the wall only
+        // pursue a climber or an enemy already at the assigned ladder top.
+        const pursue = !field.wall || target?.cell === goal || target?.id === ladder?.climbing
         march(
           s,
           () =>
-            walk(s, field, occupied, goal ?? post.home ?? post.cell, field.wall ? 1 : undefined),
+            walk(s, field, occupied, goal ?? post.home ?? post.cell, {
+              index: field.wall ? 1 : undefined,
+              opponent: pursue ? target : undefined,
+            }),
           1 / MELEE,
         )
       }
@@ -365,12 +372,21 @@ export function advanceRaidStep(attack: Attack, tile: Tile, units: Unit[], ctx: 
         () => {
           if (field.wall && row(e.cell) < PARAPET) {
             const climbing = raid.ladders.find((l) => l.climbing === e.id)
-            if (climbing) walk(e, field, occupied, climbing.top, 1)
+            if (climbing) walk(e, field, occupied, climbing.top, { index: 1 })
             else approachWall(e, raid, field, occupied)
           } else if (field.wall || distance(e.cell, field.objective) <= 1) {
             breach(attack, tile, e.power, rules.defense)
             e.hp = 0
-          } else if (e.route?.length) walk(e, field, occupied, e.route[0])
+          } else if (e.route?.length) {
+            // A full tile of allies can separate the rear rank from the fight.
+            const [next, beyond] = e.route
+            const opponent = nearest(defenders, (s) =>
+              s.cell === next || s.cell === beyond || s.cell === e.cell || s.cell === e.routeCell
+                ? gap(s, e)
+                : Infinity,
+            )
+            walk(e, field, occupied, next, { opponent })
+          }
         },
         1 / MELEE,
       )

@@ -1,4 +1,4 @@
-import { col, distance, distances, neighbors, PARAPET, row, WIDTH } from './battlefield'
+import { col, distance, distances, HEIGHT, neighbors, PARAPET, row, WIDTH } from './battlefield'
 import type { Battlefield, Defender, Raider, Soldier, Unit } from './types'
 
 // Divisible by every possible roster size, including a half hit on a wall.
@@ -78,9 +78,18 @@ export function gap(a: Soldier, b: Soldier) {
   return Math.abs(a.x - b.x) + Math.abs(a.y - b.y)
 }
 
-export function touches(a: Soldier, b: Soldier) {
+const MELEE_REACH = 0.76
+
+function inReach(x: number, y: number, cell: number, opponent: Soldier) {
   // Adjacent streets only: never hit through the closed corner of a block.
-  return gap(a, b) <= 0.76 && distance(a.cell, b.cell) <= 1
+  return (
+    Math.abs(x - opponent.x) + Math.abs(y - opponent.y) <= MELEE_REACH &&
+    distance(cell, opponent.cell) <= 1
+  )
+}
+
+export function touches(a: Soldier, b: Soldier) {
+  return inReach(a.x, a.y, a.cell, b)
 }
 
 /** Each man reserves his own destination before leaving his old slot. Movement
@@ -110,9 +119,79 @@ export type Occupancy = Map<number, Soldier>
 function reserve(s: Soldier, slot: number, occupied: Occupancy) {
   occupied.delete(s.slot)
   s.slot = slot
-  s.cell = cellAt(slot)
-  if (s.route?.[0] === s.cell) s.route = s.route.slice(1)
+  const cell = cellAt(slot)
+  if (cell !== s.cell && s.route?.length) {
+    const rejoin = s.route.indexOf(cell)
+    if (rejoin >= 0) {
+      s.route = s.route.slice(rejoin + 1)
+      delete s.routeCell
+    } else if (cell === s.routeCell) delete s.routeCell
+    else s.routeCell ??= s.cell
+  }
+  s.cell = cell
   occupied.set(slot, s)
+}
+
+// Cardinal steps prevent corner cutting. Cache terrain only, never reservations.
+const slotCount = STRIDE * HEIGHT * 3
+const edges = Array.from({ length: slotCount }, (_, slot) =>
+  [slot - STRIDE, slot + STRIDE, slot - 1, slot + 1].filter(
+    (n) => n >= 0 && n < slotCount && Math.abs((n % STRIDE) - (slot % STRIDE)) <= 1,
+  ),
+)
+const terrain = new WeakMap<Battlefield, number[][]>()
+function walkableEdges(field: Battlefield) {
+  const cached = terrain.get(field)
+  if (cached) return cached
+  const blocked = new Set(field.blocked)
+  if (!field.wall) blocked.add(field.objective)
+  const open = edges.map((adjacent, slot) =>
+    adjacent.filter((next) => {
+      const cell = cellAt(next)
+      if (blocked.has(cell)) return false
+      // Only the explicit climbing action can cross the parapet.
+      return !field.wall || row(cellAt(slot)) < PARAPET === row(cell) < PARAPET
+    }),
+  )
+  terrain.set(field, open)
+  return open
+}
+
+// Enough to go around a full three-wide rank and back, without planning a new
+// route across the map. Each step rechecks the live occupancy of the flank.
+const FLANK_STEPS = 8
+function laneStep(
+  s: Soldier,
+  field: Battlefield,
+  occupied: Occupancy,
+  target: number,
+  opponent?: Soldier,
+) {
+  const open = walkableEdges(field)
+  const queue = [s.slot]
+  const first = [s.slot]
+  const seen = new Set(queue)
+  let i = 0
+  for (let depth = 0; depth < FLANK_STEPS && i < queue.length; depth++) {
+    const end = queue.length
+    for (; i < end; i++) {
+      for (const next of open[queue[i]]) {
+        if (occupied.has(next) || seen.has(next)) continue
+        const step = i === 0 ? next : first[i]
+        const cell = cellAt(next)
+        if (opponent ? inReach(xOf(next), yOf(next), cell, opponent) : cell === target) return step
+        seen.add(next)
+        queue.push(next)
+        first.push(step)
+      }
+    }
+  }
+}
+
+interface WalkOptions {
+  index?: number
+  priority?: boolean
+  opponent?: Soldier
 }
 
 /** Move toward one exit of the current cell. A reserve may swap with a
@@ -122,8 +201,7 @@ export function walk(
   field: Battlefield,
   occupied: Occupancy,
   goal: number,
-  index?: number,
-  priority = false,
+  { index, priority, opponent }: WalkOptions = {},
 ) {
   let target = goal
   if (s.cell !== goal && distance(s.cell, goal) !== 1) {
@@ -134,8 +212,46 @@ export function walk(
     if (next === undefined) return
     target = next
   }
-  if (target === field.objective && !field.wall) return
+  if (field.blocked.includes(target) || (target === field.objective && !field.wall)) return
   if (field.wall && row(s.cell) >= PARAPET && row(target) < PARAPET) return
+  const crossing = field.wall && row(s.cell) < PARAPET && row(target) >= PARAPET
+  if (!priority && !crossing) {
+    if (opponent && gap(s, opponent) <= FLANK_STEPS / 3 + MELEE_REACH) {
+      if (touches(s, opponent)) return
+      const next = laneStep(s, field, occupied, target, opponent)
+      if (next !== undefined) {
+        reserve(s, next, occupied)
+        return
+      }
+      if (s.cell === target) return
+    }
+    if (s.cell !== target) {
+      // From a side street the waypoint can be diagonal. Aim for the actual
+      // opening, not the first neighbor (often the lane we just left).
+      if (target !== goal && (s.routeCell !== undefined || distance(s.cell, goal) === 2)) {
+        const next = laneStep(s, field, occupied, goal)
+        if (next !== undefined) {
+          reserve(s, next, occupied)
+          return
+        }
+      }
+      // Check all the way to the exit. A free first step can lead into a
+      // dead end and undo the previous sidestep.
+      const delta = (row(target) - row(s.cell)) * STRIDE + col(target) - col(s.cell)
+      for (let i = 1; i <= 3; i++) {
+        const ahead = s.slot + i * delta
+        if (occupied.has(ahead)) {
+          const next = laneStep(s, field, occupied, target)
+          if (next !== undefined) reserve(s, next, occupied)
+          else if (i > 1) reserve(s, s.slot + delta, occupied)
+          return
+        }
+        if (cellAt(ahead) === target) break
+      }
+      reserve(s, s.slot + delta, occupied)
+      return
+    }
+  }
   const dest = slotAt(target, target === goal && index !== undefined ? index : 4)
   const dx = (dest % STRIDE) - (s.slot % STRIDE)
   const dy = Math.floor(dest / STRIDE) - Math.floor(s.slot / STRIDE)

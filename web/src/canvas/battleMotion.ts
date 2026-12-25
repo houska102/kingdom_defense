@@ -27,6 +27,7 @@ interface Flight extends Point {
 }
 
 export const FLIGHT_STEPS = 5
+const LAUNCH_SPREAD = 3 // 0–150 ms at 1×, measured on the same clock as flight.
 
 // The assigned squad may still be on its way to a dropped ladder.
 export function carryingLadder(ladder: Ladder, enemy: Raider) {
@@ -99,7 +100,9 @@ export class BattleMotion {
         const y = shot.y ?? row(shot.from) + 0.5
         const dx = (shot.endX ?? col(shot.to) + 0.5) - x
         const dy = (shot.endY ?? row(shot.to) + 0.5) - y
-        this.flights.push({ x, y, dx, dy, age: frame.step - launch })
+        // Roll once on the visible map, never in the campaign or forecast RNG.
+        const delay = Math.random() * LAUNCH_SPREAD
+        this.flights.push({ x, y, dx, dy, age: frame.step - launch - delay })
       }
     } else {
       this.figures = frame?.figures ?? []

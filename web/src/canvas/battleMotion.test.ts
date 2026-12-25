@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Raider, Soldier } from '@/game/types'
 import {
   BattleMotion,
@@ -33,6 +33,8 @@ const frame = (
 const shot = { step: 4, from: 13, to: 16, soldiers: 1, x: 1.25, y: 1.5, endX: 4.5, endY: 1.75 }
 
 describe('visible battle motion', () => {
+  afterEach(() => vi.restoreAllMocks())
+
   it('centers incoming troops on the first eight squares of a 3x3 grid and hides reserves', () => {
     const troops = squadFigures('enemy:7', enemy, 'orc')
     expect(troops).toHaveLength(8)
@@ -76,21 +78,25 @@ describe('visible battle motion', () => {
     expect(motion.moving).toBe(false)
   })
 
-  it('freezes soldiers and arrows while paused, then finishes at the new speed', () => {
+  it('freezes pending arrows while paused and resumes their stagger at the new speed', () => {
+    vi.spyOn(Math, 'random').mockReturnValueOnce(0).mockReturnValueOnce(0.75)
     const motion = new BattleMotion()
     motion.advance(100, 50)
     motion.update(frame(3, [soldier('a', 1, 1)]), true)
-    motion.update(frame(4, [soldier('a', 2, 1)], [shot]), true)
+    motion.update(frame(4, [soldier('a', 2, 1)], [shot, { ...shot, y: 1.75 }]), true)
     motion.advance(125, 0)
     motion.advance(5125, 25)
     expect(motion.figures[0].x).toBe(1.5)
-    expect(motion.flights[0].age).toBe(0.5)
+    expect(motion.flights.map((f) => f.age)).toEqual([0.5, -1.75])
     motion.advance(5137.5)
     expect(motion.figures[0].x).toBe(2)
-    expect(motion.flights[0].age).toBe(1)
+    expect(motion.flights.map((f) => f.age)).toEqual([1, -1.25])
+    motion.advance(5168.75)
+    expect(motion.flights.map((f) => f.age)).toEqual([2.25, 0])
   })
 
   it('keeps each projectile alive through the final frame without replaying retained shots', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValueOnce(0.5).mockReturnValueOnce(0.25)
     const motion = new BattleMotion()
     motion.advance(0, 50)
     const shots = [shot, { ...shot, y: 1.75 }]
@@ -98,11 +104,14 @@ describe('visible battle motion', () => {
     motion.update(frame(4, [], shots), true)
     motion.advance(50)
     motion.update(frame(5, [], shots), true)
+    expect(random).toHaveBeenCalledTimes(2)
     expect(motion.flights).toMatchObject([
-      { age: 1, x: 1.25, y: 1.5, dx: 3.25, dy: 0.25 },
-      { age: 1, x: 1.25, y: 1.75, dx: 3.25, dy: 0 },
+      { age: -0.5, x: 1.25, y: 1.5, dx: 3.25, dy: 0.25 },
+      { age: 0.25, x: 1.25, y: 1.75, dx: 3.25, dy: 0 },
     ])
-    motion.advance(FLIGHT_STEPS * 50)
+    motion.advance((FLIGHT_STEPS + 1) * 50)
+    expect(motion.flights).toHaveLength(1)
+    motion.advance((FLIGHT_STEPS + 1.5) * 50)
     expect(motion.moving).toBe(false)
   })
 

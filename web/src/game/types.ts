@@ -180,6 +180,8 @@ export interface Soldier {
   ammo?: number
   retreating?: boolean
   route?: readonly number[]
+  /** Last street on the planned route while flanking through nearby cells. */
+  routeCell?: number
   rerouted?: boolean
   ladderTop?: number
 }
